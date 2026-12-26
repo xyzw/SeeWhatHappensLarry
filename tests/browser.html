@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Frakture browser checks</title>
+<link rel="icon" href="../mark.svg">
+<style>
+  body { background:#141619; color:#ddd; margin:0; font:14px system-ui }
+  pre { margin:10px; white-space:pre-wrap }
+  iframe { width:100vw; height:78vh; border:none }
+</style>
+<pre id="log">Starting the simulator…</pre>
+<iframe title="Simulator"></iframe>
+<script type="module">
+  const log = document.getElementById('log');
+  const app = document.querySelector('iframe');
+  const el = id => app.contentDocument.getElementById(id);
+  const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+  async function until(condition) {
+    const deadline = performance.now() + 20000;
+    while (!condition()) {
+      if (el('error') && !el('error').hidden) throw new Error(el('error').textContent);
+      if (performance.now() > deadline) throw new Error('Timed out waiting for ' + condition);
+      await frame();
+    }
+  }
+  const time = () => parseFloat(el('time').textContent);
+  const ready = () => el('status')?.textContent === 'Ready';
+  const paused = () => el('status').textContent === 'Paused' && !el('step').disabled;
+  const change = (id, value) => {
+    el(id).value = value;
+    el(id).dispatchEvent(new Event('change'));
+  };
+  const check = (ok, message) => {
+    if (!ok) throw new Error(message);
+    log.textContent += '\n✓ ' + message;
+  };
+
+  try {
+    app.src = location.search === '?offline' ? '../dist/frakture.html' : '../index.html';
+    await until(ready);
+    check(el('scene').width > 0 && !el('fire').disabled, 'Scene is ready');
+    check(el('integration').value==='realtime' && el('resolution').value==='10' && +el('speed').value===1,
+      'Fine real-time mode opens at normal speed');
+    change('ballMassValue', 3);
+    check(el('energy').textContent === '121.50 J', 'Kinetic energy follows mass');
+    change('ballMassValue', 2.1);
+    el('fire').click();
+    await until(() => time() > 90);
+    el('play').click();
+    await until(paused);
+    check(+el('splits').textContent > 20, 'Glass cracks');
+    el('advanced').open=true;
+    await frame();
+    check(+el('lastStep').textContent>0 && parseFloat(el('activeTets').textContent)<1,
+      'The reduced solve reports a small relative residual');
+    el('advanced').open=false;
+    const before = time();
+    el('step').click();
+    await until(paused);
+    check(time() > before, 'One step advances simulated time');
+    const steppedTime = time();
+    for (const mode of ['stress','plastic','fragments','solver','material']) {
+      change('mode',mode);
+      await frame();
+    }
+    el('mesh').click();
+    el('grid').click();
+    check(time() === steppedTime && paused(), 'Display changes preserve pause');
+    el('fire').click();
+    await until(() => time() > before + 10);
+    el('reset').click();
+    await until(ready);
+    check(time() === 0 && el('splits').textContent === '0', 'Reset clears repeated shots');
+    change('experiment','paper');
+    await until(ready);
+    check(el('integration').value==='adaptive' && el('resolution').value==='25' && el('fastOption').disabled,
+      'Figure 3 starts with adaptive FEM and the original mesh');
+    change('mode','plastic');
+    el('fire').click();
+    await until(() => time() > 95);
+    el('play').click();
+    await until(paused);
+    const times = [...el('labels').querySelectorAll('small')].map(s => parseFloat(s.textContent));
+    const pieces = el('pieces').textContent.split(' / ').map(Number);
+    check(times.length === 2 && Math.abs(times[0]-times[1]) < .5, 'Comparison pauses within one coarse step');
+    check(pieces[0] > pieces[1], 'Brittle Figure 3 wall fragments more than the ductile wall');
+    change('experiment','single');
+    change('integration','adaptive');
+    el('advanced').open = true;
+    change('mode','material');
+    change('resolution','10');
+    await until(ready);
+    const tets = () => Number(el('elements').textContent.replaceAll(',', ''));
+    const uniform = tets();
+    check(uniform > 18000 && el('focusHint').hidden, 'Uniform 10 mm mesh builds');
+    change('resolution','focus8');
+    await until(ready);
+    const adaptive = parseFloat(el('timestep').textContent);
+    check(tets() < uniform / 2 && !el('focusHint').hidden, '8 mm impact patch has fewer elements than the uniform 10 mm mesh');
+    change('integration', 'conservative');
+    await until(ready);
+    const limit = parseFloat(el('timestep').textContent);
+    check(limit > 0 && limit < adaptive, 'Conservative mode reduces the FEM step limit');
+    el('fire').click();
+    await until(() => time() > 88);
+    el('play').click();
+    await until(paused);
+    const step = parseFloat(el('lastStep').textContent);
+    check(step > 0 && step <= limit && +el('splits').textContent > 0, 'Fine impact reports the actual FEM step and cracks');
+    check(el('scene').getContext('webgl2').getError() === 0, 'Surface updates have no WebGL errors');
+    el('restore').click();
+    await until(ready);
+    check(el('integration').value === 'realtime' && el('resolution').value === '10', 'Restore returns to the fine real-time plate');
+    change('speed','0.25');
+    change('integration','adaptive');
+    change('resolution','25');
+    const shape = name => el('shapes').querySelector('[data-shape="'+name+'"]');
+    for (const name of ['vase','bowl','sculpture','pot']) {
+      shape(name).click();
+      await until(ready);
+      check(shape(name).getAttribute('aria-pressed')==='true' && time()===0 &&
+        el('refine').disabled && tets()>2000, name + ' loads a fresh target');
+      el('fire').click();
+      await until(() => +el('splits').textContent > 10);
+      el('play').click();
+      await until(paused);
+      check(time()>35 && time()<120 && el('scene').getContext('webgl2').getError()===0,
+        name + ' fractures at the expected range and renders without WebGL errors');
+    }
+    change('experiment','pair');
+    await until(ready);
+    el('fire').click();
+    await until(() => time()>65);
+    el('play').click();
+    await until(paused);
+    const counts = el('splits').textContent.split(' / ').map(Number);
+    check(counts.length===2 && counts[0]>counts[1] && shape('pot').getAttribute('aria-pressed')==='true',
+      'Two materials receive the same shot on a pot');
+    change('experiment','paper');
+    await until(ready);
+    check(el('geometry').hidden && !el('refine').disabled, 'Figure 3 always uses plates');
+    change('experiment','single');
+    await until(ready);
+    check(!el('geometry').hidden && shape('pot').getAttribute('aria-pressed')==='true',
+      'Leaving Figure 3 restores the previous shape');
+    el('restore').click();
+    await until(ready);
+    check(shape('plate').getAttribute('aria-pressed')==='true', 'Restore returns to the plate');
+    change('resolution','focus10');
+    el('dropMode').click();
+    await until(ready);
+    check(el('refine').disabled && el('resolution').value==='25' && el('projectileSettings').hidden &&
+      !el('dropSettings').hidden && el('actionLabel').textContent==='Drop object',
+      'Drop selects a uniform mesh and exposes release controls');
+    el('projectileMode').click();
+    await until(ready);
+    check(el('resolution').value==='focus10', 'Switching back restores the focused shot');
+    el('dropMode').click();
+    shape('vase').click();
+    change('dropHeightValue',.5);
+    change('tiltValue',15);
+    await until(ready);
+    await until(() => el('measurements').firstElementChild?.hidden===false);
+    check(time()===0 && el('impactSpeed').textContent==='3.13 m/s' &&
+      el('measurements').textContent==='0.5 m', 'A held vase shows clearance and predicted impact speed');
+    el('tilt').focus();
+    el('tilt').dispatchEvent(new KeyboardEvent('keydown',{code:'Space',bubbles:true}));
+    check(el('status').textContent==='Running', 'Space releases the object with a slider focused');
+    await until(() => time()>65);
+    el('play').click();
+    await until(paused);
+    const midair=time();
+    check(midair<319 && +el('splits').textContent===0 && el('measurements').firstElementChild.hidden,
+      'Pausing midair shows an intact target');
+    el('step').click();
+    await until(paused);
+    check(time()>midair && time()<319, 'Single stepping advances the fall');
+    el('play').click();
+    await until(() => time()>323);
+    el('play').click();
+    await until(paused);
+    check(+el('splits').textContent>10 && el('actionLabel').textContent==='Drop again' &&
+      el('scene').getContext('webgl2').getError()===0, 'The glass vase breaks on landing');
+    el('fire').click();
+    await until(() => time()>10 && time()<300);
+    check(el('status').textContent==='Running' && +el('splits').textContent===0,
+      'Drop again releases a fresh vase');
+    el('reset').click();
+    await until(ready);
+    check(time()===0 && +el('tilt').value===15, 'Reset holds the target at its selected tilt');
+    change('experiment','pair');
+    await until(ready);
+    el('fire').click();
+    await until(() => time()>322);
+    el('play').click();
+    await until(paused);
+    const [glass,steel]=el('splits').textContent.split(' / ').map(Number);
+    check(glass>steel && el('measurements').children.length===2, 'Paired drops compare glass and steel');
+    change('experiment','paper');
+    await until(ready);
+    check(el('impactType').hidden && el('dropSettings').hidden && !el('projectileSettings').hidden,
+      'Figure 3 uses the projectile setup');
+    check(el('families').hidden && el('materialInfo').hidden && el('parameters').hidden,
+      'Figure 3 keeps its own material settings');
+    change('experiment','single');
+    await until(ready);
+    check(!el('impactType').hidden && !el('dropSettings').hidden && +el('dropHeight').value===.5,
+      'Leaving Figure 3 restores the drop experiment');
+    el('restore').click();
+    await until(ready);
+    check(el('actionLabel').textContent==='Fire projectile' && !el('aimHint').hidden &&
+      !el('measurements').children.length, 'Restore returns to projectile mode');
+    const visible=()=>[...el('materials').children].filter(b=>!b.hidden).map(b=>b.dataset.key);
+    const family=label=>[...el('families').children].find(b=>b.textContent===label).click();
+    const pick=key=>el('materials').querySelector('[data-key="'+key+'"]').click();
+    el('more').click();
+    check(visible().length===21 && el('more').getAttribute('aria-expanded')==='true',
+      'All 21 material swatches are available');
+    family('Plastics');
+    check(visible().includes('hdpe') && visible().includes('tpu') && el('relaxTime').disabled,
+      'Filtering does not change the current glass settings');
+    change('experiment','pair');
+    change('speed','1');
+    await until(ready);
+    family('Soft');
+    check(visible().join(' ')==='rubber silicone gel putty clay wax','Soft solids appear in keyboard order');
+    pick('gel');
+    await until(ready);
+    check(+el('relaxation').value===79 && +el('relaxTime').value===155 && !el('relaxTime').disabled,
+      'Gel sets the viscous share and time in percent and milliseconds');
+    change('relaxation',0);
+    check(el('relaxTime').disabled,'Zero viscous share disables the relaxation time');
+    change('relaxation',60);
+    change('relaxTime',200);
+    await until(ready);
+    el('lanes').children[1].click();
+    check(visible().includes('putty') && el('relaxTime').disabled,'Changing sides keeps the material family');
+    pick('putty');
+    await until(ready);
+    check(+el('relaxation').value===68 && +el('gamma2').value===.5,'Putty combines plasticity and relaxation');
+    el('lanes').children[0].click();
+    check(+el('relaxation').value===60 && +el('relaxTime').value===200 && +el('gamma2').value===0,
+      'Each side retains its own custom material parameters');
+    el('fire').click();
+    await until(()=>time()>115);
+    el('play').click();
+    await until(paused);
+    const impactTime=time();
+    family('Metals');
+    check(visible().includes('copper') && time()===impactTime && paused() &&
+      el('splits').textContent==='0 / 0' && el('scene').getContext('webgl2').getError()===0,
+      'The two soft plates remain intact after impact and browsing metals preserves playback');
+    change('experiment','single');
+    el('restore').click();
+    await until(ready);
+    check(visible()[0]==='glass' && +el('relaxation').value===0 && el('relaxTime').disabled,
+      'Restoring the presets clears both custom recovery settings');
+    el('fire').click();
+    await until(()=>time()>100);
+    el('play').click();
+    await until(paused);
+    const frozen=time(), oldSplits=el('splits').textContent;
+    el('roomMode').click();
+    const live=()=>el('status').textContent==='Live';
+    await until(live);
+    await frame();
+    check(el('experiment').value==='room' && !el('roomHud').hidden && el('roomPieces').textContent==='8'
+      && el('roomName').textContent==='Ceramic vase','Room opens facing the first of eight exhibits');
+    const key=(code,type='keydown',key='')=>app.contentDocument.body.dispatchEvent(
+      new KeyboardEvent(type,{code,key,bubbles:true,cancelable:true}));
+    key('Space');
+    key('Space','keyup');
+    await until(()=>el('roomHits').textContent==='1 / 8');
+    const piecesAfterVase=+el('roomPieces').textContent;
+    check(piecesAfterVase>8 && +el('roomShots').textContent===1,'one throw damages the ceramic vase');
+    const drag=(type,x,y)=>el('scene').dispatchEvent(new PointerEvent(type,{
+      pointerId:3,pointerType:'mouse',clientX:x,clientY:y,button:0,bubbles:true,
+    }));
+    drag('pointerdown',370,250);
+    drag('pointermove',216,234);
+    drag('pointerup',216,234);
+    await until(()=>el('roomName').textContent==='Glass plate');
+    key('Digit3','keydown','3');
+    check(el('roomSpeed').lastElementChild.getAttribute('aria-pressed')==='true' &&
+      +el('roomShots').textContent===1,'dragging turns toward glass without throwing and 3 selects fast throws');
+    await new Promise(resolve=>setTimeout(resolve,350));
+    el('roomThrow').click();
+    await until(()=>el('roomHits').textContent==='2 / 8');
+    check(+el('roomPieces').textContent>piecesAfterVase && +el('roomShots').textContent===2,
+      'the second target breaks while damage to the first persists');
+    key('KeyR');
+    await until(()=>live() && !el('roomFocus').hidden && el('roomName').textContent==='Ceramic vase');
+    check(+el('roomPieces').textContent===8 && +el('roomShots').textContent===0 &&
+      el('scene').getContext('webgl2').getError()===0,'reset restores the original room and clears projectiles');
+    const distance=parseFloat(el('roomDistance').textContent);
+    key('KeyW');
+    try {
+      await until(()=>parseFloat(el('roomDistance').textContent)<distance-.1);
+    } finally { key('KeyW','keyup'); }
+    check(!el('roomFocus').hidden && el('roomName').textContent==='Ceramic vase',
+      'walking toward the vase shortens the measured range');
+    el('roomExit').click();
+    await until(paused);
+    check(el('roomHud').hidden && el('experiment').value==='single' && time()===frozen &&
+      el('splits').textContent===oldSplits,'exiting restores the paused studio experiment');
+    change('experiment','room');
+    await until(live);
+    change('experiment','pair');
+    await until(ready);
+    check(el('roomHud').hidden && el('lanes').children.length===2 && !el('lanes').hidden &&
+      el('scene').getContext('webgl2').getError()===0,'the experiment menu switches directly between room and comparisons');
+    document.title = 'PASS';
+    log.textContent += '\nPASS';
+  } catch (error) {
+    document.title = 'FAIL';
+    log.textContent += '\nFAIL ' + error.message;
+    throw error;
+  }
+</script>
+</html>

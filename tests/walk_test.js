@@ -1,0 +1,124 @@
+import { WalkControls } from '../src/ui/walk.js';
+import { ROOM } from '../src/sim/layout.js';
+import { PerspectiveCamera } from '../vendor/three/three.module.js';
+import { check, summary } from './harness.js';
+
+// The same test runs in JS shells without DOM or a mouse.
+class Target {
+  constructor() { this.events = new Map(); }
+  addEventListener(name, fn) {
+    if (!this.events.has(name)) this.events.set(name, new Set());
+    this.events.get(name).add(fn);
+  }
+  removeEventListener(name, fn) { this.events.get(name).delete(fn); }
+  emit(type, detail = {}) {
+    const e = { type, target:this, preventDefault() {}, stopImmediatePropagation() { this.stopped = true; }, ...detail };
+    for (const fn of this.events.get(type) ?? []) fn(e);
+    return e;
+  }
+}
+
+const canvas = new Target(), doc = new Target(), win = new Target(), guide = new Target();
+canvas.ownerDocument = doc;
+canvas.style = { touchAction:'auto' };
+canvas.clientHeight = 500;
+canvas.setPointerCapture = () => {};
+canvas.hasPointerCapture = () => false;
+doc.defaultView = win;
+doc.getElementById = () => guide;
+doc.exitPointerLock = () => { doc.pointerLockElement = null; doc.emit('pointerlockchange'); };
+const camera = new PerspectiveCamera(), p = camera.position;
+let shots = 0, resets = 0, locks = [];
+const controls = new WalkControls(canvas, camera, ROOM, {
+  throwBall: () => shots++,
+  reset: () => { resets++; controls.reset(); },
+  lockChanged: locked => locks.push(locked),
+});
+const down = code => win.emit('keydown', {code});
+const tick = (n, dt = 1/60) => { for (let i = 0; i < n; i++) controls.update(dt); };
+const spawn = p.clone();
+check(p.z === ROOM.spawn.z && camera.rotation.order === 'YXZ' &&
+  camera.rotation.x === ROOM.spawn.pitch && controls.update(0) && !controls.update(0),
+  'first update publishes the spawn pose, then idle frames remain still');
+down('KeyW');
+tick(24);
+const straight = p.distanceTo(spawn);
+controls.reset();
+down('KeyW'); down('KeyD');
+tick(12, 1/30);
+check(straight > .5 && Math.abs(p.distanceTo(spawn) - straight) < 1e-10,
+  'diagonal walking and straight walking have the same speed across frame rates');
+controls.reset();
+down('ShiftLeft'); down('KeyW');
+tick(24);
+check(p.distanceTo(spawn) > 1.6 * straight, 'Shift runs while unlocked');
+tick(12, .25);
+const stand = ROOM.stands[0];
+check(p.z > stand.z + stand.half && p.z < stand.z + stand.half + .35,
+  'a sprint stops before the front of the central stand');
+down('KeyD');
+tick(32, .25);
+check(p.x > ROOM.width / 2 - .5 && p.x < ROOM.width / 2 &&
+  p.z < -ROOM.depth / 2 + .5 && p.z > -ROOM.depth / 2 && p.y === spawn.y,
+  'diagonal running slides past the stand and stops inside both walls');
+
+down('KeyR');
+check(resets === 1 && p.equals(spawn), 'R requests a reset');
+controls.moveX = .5;
+tick(18);
+check(p.x > 0 && p.z === spawn.z, 'analog X moves right');
+win.emit('blur');
+check(!controls.update(1/60) && controls.moveX === 0, 'blur clears joystick and velocity');
+down('ArrowRight'); down('ArrowUp');
+tick(45);
+win.emit('keyup', {code:'ArrowRight'});
+win.emit('keyup', {code:'ArrowUp'});
+controls.moveZ = 1;
+const right = p.x;
+tick(18);
+check(camera.rotation.y < -1.5 && camera.rotation.x > .8 && p.x > right + .4 && p.y === spawn.y,
+  'the camera turns with cursor keys and forward input follows yaw without climbing');
+guide.open = true;
+controls.update(1/60);
+down('Space'); down('KeyR');
+guide.open = false;
+check(!shots && resets === 1 && !controls.update(1/60), 'the guide suspends all input and movement');
+
+const pointer = {pointerId:3, pointerType:'touch', button:0, clientX:120, clientY:120};
+const yaw = camera.rotation.y;
+canvas.emit('pointerdown', pointer);
+canvas.emit('pointermove', {...pointer, clientX:220});
+canvas.emit('pointerup', {...pointer, clientX:220});
+canvas.emit('click', pointer);
+check(!shots && camera.rotation.y < yaw && controls.update(0), 'a touch drag turns the camera without firing');
+canvas.requestPointerLock = () => { throw new Error('Pointer lock denied'); };
+check(canvas.emit('click', {button:0,pointerType:'mouse'}).stopped && shots === 1,
+  'an unlocked click fires once even if pointer lock fails');
+canvas.requestPointerLock = () => { doc.pointerLockElement = canvas; doc.emit('pointerlockchange'); };
+canvas.emit('click', {button:0,pointerType:'mouse'});
+canvas.emit('click', {button:0,pointerType:'mouse'});
+const pitch = camera.rotation.x;
+doc.emit('mousemove', {movementX:25,movementY:25});
+check(shots === 3 && controls.locked && camera.rotation.x < pitch, 'locking, throwing and relative mouse look work together');
+down('Space');
+win.emit('keydown', {code:'Space',repeat:true});
+down('Escape');
+check(shots === 4 && locks.join() === 'true,false' && down('KeyP').stopped,
+  'Space fires once, Escape unlocks, and studio shortcuts are intercepted');
+canvas.emit('pointerdown', pointer);
+canvas.emit('pointerup', pointer);
+canvas.emit('click', pointer);
+check(shots === 5 && !controls.locked, 'a stationary touch throws without requesting mouse lock');
+controls.lock();
+down('KeyW');
+doc.hidden = true;
+doc.emit('visibilitychange');
+doc.hidden = false;
+controls.update(0);
+check(!controls.locked && !controls.update(.1), 'hiding the document releases the mouse and clears held keys');
+controls.dispose();
+canvas.emit('click', {button:0});
+check(!down('Space').stopped && shots === 5 && canvas.style.touchAction === 'auto' &&
+  [win,doc,canvas,guide].every(t => [...t.events.values()].every(list => !list.size)),
+  'dispose restores canvas behavior and removes all listeners');
+summary('walk_test');

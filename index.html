@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#17181b">
+  <title>frakture — Impact and fracture simulator</title>
+  <link rel="icon" href="./mark.svg">
+  <link rel="stylesheet" href="./css/app.css">
+  <script type="importmap">
+    {"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}
+  </script>
+</head>
+<body>
+  <header>
+    <h1><img src="./mark.svg" width="30" height="32" alt="">frakture</h1>
+    <span class="divider brandDivider"></span>
+    <label class="picker experiment" title="Choose an experiment">
+      <i data-icon="layers"></i><span>Single target</span><i data-icon="down"></i>
+      <select id="experiment" aria-label="Experiment">
+        <option value="single">Single target</option>
+        <option value="pair">Compare materials</option>
+        <option value="room">First-person room</option>
+        <option value="paper">O’Brien · Figure 3</option>
+      </select>
+    </label>
+    <div class="space"></div>
+    <div class="state"><span id="status" role="status">Loading</span><span class="fps" title="Rendered frames per second and actual simulation speed during playback"><i data-icon="activity"></i><span id="fps">— FPS</span></span></div>
+    <span class="divider"></span>
+    <button id="help" title="Controls and model notes" aria-label="Guide"><i data-icon="help"></i><span>Guide</span></button>
+    <button id="full" class="square" title="Toggle fullscreen" aria-label="Toggle fullscreen"><i data-icon="expand"></i></button>
+  </header>
+  <main>
+    <section id="lab" aria-label="Impact experiment">
+      <div id="viewport">
+        <canvas id="scene" aria-label="3D impact scene. Drag to orbit, scroll to zoom." aria-describedby="hint"></canvas>
+        <div id="views">
+          <div class="toolbar">
+            <label class="picker" title="Camera angle">
+              <i data-icon="cube"></i><span>Perspective</span><i data-icon="down"></i>
+              <select id="camera" aria-label="Camera angle">
+                <option value="perspective">Perspective</option><option value="front">Front</option>
+                <option value="side">Side</option><option value="back">Back</option><option value="top">Top</option>
+              </select>
+            </label>
+            <button id="home" class="square" title="Reset camera (C)" aria-label="Reset camera"><i data-icon="focus"></i></button>
+          </div>
+          <div class="toolbar">
+            <label class="picker" title="Surface visualization">
+              <i data-icon="sphere"></i><span>Shaded</span><i data-icon="down"></i>
+              <select id="mode" aria-label="Surface visualization">
+                <option value="material">Shaded</option><option value="stress">Stress</option>
+                <option value="plastic">Plastic strain</option><option value="fragments">Fragments</option>
+                <option value="solver">Solver state</option>
+              </select>
+            </label>
+            <button id="mesh" class="square" title="Toggle surface mesh (M)" aria-pressed="false" aria-label="Surface mesh"><i data-icon="mesh"></i></button>
+            <button id="grid" class="square" title="Toggle floor grid (G)" aria-pressed="true" aria-label="Floor grid"><i data-icon="grid"></i></button>
+          </div>
+        </div>
+        <div id="labels"></div>
+        <div id="legend" hidden></div>
+        <div id="measurements" aria-hidden="true"></div>
+        <canvas id="axis" width="160" height="160" aria-hidden="true"></canvas>
+        <div id="hint">
+          <span><i data-icon="orbit"></i>Drag to orbit</span><span><i data-icon="mouse"></i>Scroll to zoom</span>
+          <span id="aimHint"><i data-icon="crosshair"></i>Click target to aim</span>
+          <span id="dropHint" hidden><i data-icon="drop"></i>Drop from rest</span>
+        </div>
+        <div id="roomHud" hidden>
+          <div id="roomFocus"><i id="roomIcon"></i><strong id="roomName"></strong><span id="roomDistance"></span></div>
+          <div id="roomActions">
+            <button id="roomReset" title="Reset the room (R)"><i data-icon="reset"></i><span>Reset room</span></button>
+            <button id="roomExit"><i data-icon="exit"></i>Exit room</button>
+          </div>
+          <div id="reticle" aria-hidden="true"><b></b></div>
+          <div id="roomKeys">
+            <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>
+            <span><i data-icon="mouse"></i><span id="lookHint">Drag to look</span></span>
+            <span><kbd>Click</kbd> Throw</span>
+            <span><kbd>Esc</kbd> Release mouse</span>
+          </div>
+          <div id="roomStick" aria-hidden="true"><b></b></div>
+          <button id="roomThrow"><i data-icon="projectile"></i>Throw</button>
+        </div>
+        <div id="error" role="alert" hidden></div>
+      </div>
+      <div id="roomBar" hidden>
+        <span class="roomSpeedLabel">Throw speed</span>
+        <div role="group" id="roomSpeed" aria-label="Throw speed">
+          <button data-speed="10" title="Gentle throw (1)" aria-pressed="false">10 m/s</button>
+          <button data-speed="14" title="Standard throw (2)" aria-pressed="true">14 m/s</button>
+          <button data-speed="20" title="Fast throw (3)" aria-pressed="false">20 m/s</button>
+        </div>
+        <div class="space"></div>
+        <div class="metrics">
+          <div><span>Throws</span><output id="roomShots">0</output></div>
+          <div><span>Targets hit</span><output id="roomHits">0 / 8</output></div>
+          <div><span>Pieces</span><output id="roomPieces">8</output></div>
+        </div>
+      </div>
+      <footer>
+        <div class="tools">
+          <button id="reset" class="square" title="Reset impact (R)" aria-label="Reset impact"><i data-icon="reset"></i></button>
+          <button id="play" class="square" title="Play or pause (P)" aria-label="Play or pause" disabled><i data-icon="play"></i></button>
+          <button id="step" class="square" title="Advance one frame (.)" aria-label="Advance one frame" disabled><i data-icon="step"></i></button>
+          <label class="picker speed" title="Playback speed">
+            <span>1×</span><i data-icon="down"></i>
+            <select id="speed" aria-label="Playback speed">
+              <option value="0.01">0.01×</option><option value="0.05">0.05×</option><option value="0.1">0.1×</option>
+              <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option>
+            </select>
+          </label>
+        </div>
+        <div class="space"></div>
+        <div class="metrics">
+          <div><span>Time</span><output id="time">0.00 <small>ms</small></output></div>
+          <div title="Connected components including anchored pieces"><span>Pieces</span><output id="pieces">1</output></div>
+          <div title="Nodes split by fracture"><span>Splits</span><output id="splits">0</output></div>
+        </div>
+      </footer>
+    </section>
+    <aside aria-label="Experiment settings">
+      <div id="impactType" role="group" aria-label="Impact method">
+        <button id="projectileMode" aria-pressed="true"><i data-icon="projectile"></i>Projectile</button>
+        <button id="dropMode" aria-pressed="false"><i data-icon="drop"></i>Drop</button>
+        <button id="roomMode" title="Walk around and throw balls at eight targets"><i data-icon="room"></i>Room</button>
+      </div>
+      <div id="settings">
+        <section class="inside" id="solverControls">
+            <label>Solver
+              <select id="integration" aria-describedby="solverNote">
+                <option value="realtime" id="fastOption" selected>Real-time</option>
+                <option value="adaptive">Adaptive FEM</option>
+                <option value="conservative">Conservative FEM</option>
+              </select>
+            </label>
+            <label>Mesh spacing
+              <select id="resolution">
+                <optgroup label="Uniform">
+                <option value="30">Fast · 30 mm</option><option value="25">Standard · 25 mm</option>
+                <option value="20">Fine · 20 mm</option><option value="15">Dense · 15 mm</option>
+                <option value="12">Uniform · 12 mm</option><option value="10" selected>Uniform · 10 mm</option>
+                </optgroup>
+                <optgroup id="refine" label="Refine at impact">
+                <option value="focus10">Focused · 10 mm</option><option value="focus8">Focused · 8 mm</option>
+                </optgroup>
+              </select>
+            </label>
+            <p id="focusHint" hidden>The fine patch follows your aim until the first shot. Reset to move it after firing.</p>
+            <p id="solverNote">Approximate impact and rigid fragments</p>
+        </section>
+        <section id="dropSettings" hidden>
+          <div class="heading"><h2><i data-icon="drop"></i>Drop test</h2>
+            <span class="energy" title="Speed at first contact under gravity">Impact <output id="impactSpeed"></output></span>
+          </div>
+          <div id="dropSliders"></div>
+        </section>
+        <section>
+          <div id="geometry">
+            <div class="heading">
+              <h2><i data-icon="cube"></i>Target shape</h2>
+              <span id="height" title="Target height"></span>
+            </div>
+            <div id="shapes" role="group" aria-label="Target shape"></div>
+          </div>
+          <div class="heading"><h2><i data-icon="sphere"></i><span id="materialHeading">Material</span></h2>
+            <button id="more" aria-controls="materials" aria-expanded="false">All 21 materials<i data-icon="down"></i></button>
+          </div>
+          <div id="lanes" hidden>
+            <button data-lane="0" aria-pressed="true">A · Glass</button>
+            <button data-lane="1" aria-pressed="false">B · Steel</button>
+          </div>
+          <div id="families" role="group" aria-label="Filter materials"></div>
+          <div id="materials" role="group" aria-label="Target material"></div>
+          <p id="materialInfo" aria-live="polite"><strong></strong> · <span></span></p>
+          <div id="paper" hidden>
+            <p>Figure 3 · Choose a wall for each side.</p>
+            <div id="walls"></div>
+          </div>
+          <div id="plateSliders"></div>
+        </section>
+        <section id="projectileSettings">
+          <div class="heading"><h2><i data-icon="projectile"></i>Projectile</h2>
+            <span class="energy" title="Initial kinetic energy, ½mv²"><i data-icon="bolt"></i><output id="energy">85.1 J</output></span>
+          </div>
+          <div id="ballSliders"></div>
+        </section>
+        <details id="advanced">
+          <summary><i data-icon="settings"></i>Advanced<i data-icon="down"></i></summary>
+          <div class="inside">
+            <label>Mesh seed<input type="number" id="seed" min="1" max="99999" step="1" value="7"></label>
+            <dl id="properties" title="Illustrative material values used in the solver">
+              <dt>Elements</dt><dd id="elements">—</dd>
+              <dt id="stepTitle">FEM step limit</dt><dd id="timestep">—</dd>
+              <dt id="lastTitle">Last FEM step</dt><dd id="lastStep">—</dd>
+              <dt id="activeTitle">Active elements</dt><dd id="activeTets">—</dd>
+              <dt>Density</dt><dd id="density">—</dd>
+              <dt>Young’s modulus</dt><dd id="young">—</dd>
+            </dl>
+            <div id="parameters">
+              <h3 id="parameterTitle">Glass</h3>
+              <label title="Separation stress threshold in megapascals">Strength (MPa)<input type="number" id="toughness" min="0.05" max="8" step="0.01"></label>
+              <label>Elastic limit γ₁<input type="number" id="gamma1" min="0" max="0.1" step="0.00001"></label>
+              <label>Plastic limit γ₂<input type="number" id="gamma2" min="0" max="0.5" step="0.001"></label>
+              <label title="Share of shear stiffness lost when a deformation is held">Viscous share (%)<input type="number" id="relaxation" min="0" max="90" step="1"></label>
+              <label title="Time for the relaxing component to decay to 37% of its initial value">Relaxation time (ms)<input type="number" id="relaxTime" min="5" max="500" step="1"></label>
+              <p id="relaxHint">Set a viscous share above zero to enable time-dependent recovery.</p>
+            </div>
+            <button id="restore"><i data-icon="reset"></i>Restore defaults</button>
+          </div>
+        </details>
+      </div>
+      <div class="launch">
+        <button id="fire" disabled><i data-icon="fire"></i><span id="actionLabel">Fire projectile</span><kbd>Space</kbd></button>
+      </div>
+    </aside>
+  </main>
+  <dialog id="guide">
+    <div class="heading"><h2>Experiment guide</h2><button id="close" class="square" aria-label="Close"><i data-icon="close"></i></button></div>
+    <div class="notes">
+      <p>Choose <strong>Projectile</strong>, <strong>Drop</strong> or <strong>Room</strong> above the target settings.</p>
+      <p>In <strong>Room</strong>, walk with <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> and hold <kbd>Shift</kbd> to run. Drag or use the arrow keys to look. Aim the crosshair at an object, then click or press <kbd>Space</kbd> to throw. A click also captures the mouse where available. Press <kbd>Esc</kbd> to release it. Use <kbd>1</kbd> to <kbd>3</kbd> for speed and <kbd>R</kbd> to restore all eight targets. On touchscreens, use the left joystick, drag to look and tap Throw. Exit room returns to your experiment.</p>
+      <p>In <strong>Drop</strong>, set the height from the floor to the object's lowest point. Tilt goes from upright at 0° to upside down at 180°. At 90° the plate lands flat and the other objects land on their sides. The camera follows the fall until you adjust the view. Press <kbd>Space</kbd> again to repeat the drop with a fresh object.</p>
+      <p>In <strong>Projectile</strong>, click the target to aim. The ball travels from the positive Z side, even when you orbit the camera. Use Front view to line up a shot. Aim and fire again to hit the remaining material. The simulation keeps the last six balls.</p>
+      <p>Use the experiment menu next to the logo to compare two materials. Choose A or B to change one side. Both targets receive the same shot or drop from the same height and tilt. The eight walls from <a href="https://graphics.berkeley.edu/papers/Obrien-GMA-2002-08/Obrien-GMA-2002-08.pdf#page=3" target="_blank" rel="noopener">O’Brien et al., Figure 3</a> always use projectiles.</p>
+      <p>Try <strong>Material → Soft</strong> to compare Gel and Putty on plates. In Real-time mode, gel springs back slowly while putty keeps a dent. In <strong>Advanced</strong>, adjust <strong>Viscous share</strong> and <strong>Relaxation time</strong> for each side. These materials behave as solids. They can deform and tear, but cannot pour.</p>
+      <h3>Controls</h3>
+      <div class="keys"><span><kbd>P</kbd> Pause / resume</span><span><kbd>.</kbd> Step forward</span>
+        <span><kbd>R</kbd> Reset impact</span><span><kbd>C</kbd> Reset camera</span>
+        <span><kbd>M</kbd> Toggle mesh</span><span><kbd>G</kbd> Toggle grid</span></div>
+      <p>Drag to orbit, right-drag to pan, and scroll or pinch to zoom. Target and solver changes rebuild the experiment. Projectile changes apply to the next shot. Reset clears the shots and keeps your settings.</p>
+      <h3>Reading the simulation</h3>
+      <p>The plate is 500 × 600 mm. The vase, pot and bowl have open mouths and enclosed bases. The sculpture is a hollow loop. Thickness controls the wall of each object. Projectile tests fix the bottom 30 mm of the plate or 18 mm of a curved target. Drop tests release the entire object.</p>
+      <p>The solver computes stress and plastic flow in tetrahedra. Cracks open along mesh faces. One split can extend a crack without detaching a piece. Press <kbd>M</kbd> to inspect the mesh. All targets have uniform spacing options. Projectile tests on plates also offer focused meshes with a 72 mm fine patch around the first shot.</p>
+      <p><strong>Real-time</strong> uses a reduced impact model. It solves for motion along the impact direction on patches of the fine mesh, then separates overloaded bonds and moves the resulting pieces as rigid bodies. It approximates dents and omits elastic vibration and secondary floor fracture. Stress and plastic strain show estimates at impact. Choose an FEM solver to study deformation over time. Figure 3 uses FEM.</p>
+      <p>Adaptive integration filters rapid strain changes to allow longer steps. Conservative integration uses smaller steps and the direct strain rate. Both shorten steps as the material stretches. Compare them with the same mesh seed to see how sensitive the result is to the integration method.</p>
+      <p>Stress shows elastic stress magnitude relative to strength. Plastic strain shows how much of the permanent strain limit has been used. These values freeze when a piece becomes rigid.</p>
+      <p>Playback speed sets the requested rate. During playback the header shows rendered frames per second and the actual rate of simulated time. Expensive impacts may run slower, particularly with FEM.</p>
+      <p>These are illustrative materials with reduced stiffness. Fragments can overlap. See the <a href="./MODEL.md" target="_blank">model notes</a> for assumptions and sources.</p>
+    </div>
+  </dialog>
+  <script type="module" src="./src/app.js"></script>
+  <noscript>Enable JavaScript to run Frakture.</noscript>
+</body>
+</html>

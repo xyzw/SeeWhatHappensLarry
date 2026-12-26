@@ -1,0 +1,355 @@
+:root {
+  color-scheme: dark;
+  --bg: #191a1d;
+  --edge: #303135;
+  --faint: #97999f;
+  --mid: #c3c4c9;
+  --accent: #ff602e;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --pad: 24px;
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  color: #f2f2f3;
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body, h1, h2, h3, p { margin: 0 }
+body { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden }
+button, input, select, summary { font: inherit; color: inherit }
+button, label, summary, select { -webkit-tap-highlight-color: transparent }
+button, select, summary, .picker { cursor: pointer }
+button, .picker, summary, h1, h2, .heading, i, .energy, .state, .fps, #status, .tools, #hint, #hint span, .toolbar {
+  display: flex; align-items: center; gap: 8px; white-space: nowrap;
+}
+button, .picker, summary { font-weight: 500; user-select: none }
+button, input, select { border: 0 }
+button, .picker { justify-content: center; border-radius: 7px; background: none; padding: 0; color: var(--mid); transition: color .14s, background .14s, border-color .14s }
+button:hover:not(:disabled), .picker:hover, summary:hover { color: #fff }
+button:active:not(:disabled) { transform: translateY(1px) }
+button:disabled { color: #62636a; cursor: default }
+button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-visible, .picker:focus-within {
+  outline: 2px solid #f99870; outline-offset: 2px;
+}
+svg { width: 18px; height: 18px; flex-shrink: 0 }
+[data-icon="down"] svg { width: 14px; height: 14px; stroke-width: 2 }
+.square { width: 34px; height: 34px }
+.square:hover:not(:disabled), .experiment:hover, .speed:hover { background-color: #ffffff0c }
+.space { flex: 1 }
+.divider { width: 1px; background-color: #35363a; height: 22px }
+header, footer { display: flex; align-items: center; flex-shrink: 0; background: #17181b }
+header { height: 66px; padding: 0 19px 0 24px; gap: 20px; border-bottom: 1px solid var(--edge) }
+h1 { font-size: 26px; font-weight: 700; letter-spacing: -1.4px; gap: 8px; padding-bottom: 2px }
+h1 img { margin-top: 3px }
+.picker { position: relative; font-size: 13px; height: 34px; padding: 0 10px }
+.picker select { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100% }
+.experiment { margin-left: -9px; font-size: 14px; color: #e3e3e5; gap: 10px }
+.experiment i, .heading h2 i { color: var(--faint) }
+.state { gap: 24px; font-size: 13px }
+#status { color: #c4c7c9; min-width: 58px }
+#status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--lamp,#7cdda5); box-shadow: 0 0 8px color-mix(in srgb, var(--lamp,#7cdda5) 30%, transparent) }
+.fps { color: #a8abb2; font: 12px var(--mono); min-width: 70px }
+.fps svg { width: 16px }
+#help { font-size: 13px }
+#full { margin-left: -6px }
+main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 25vw, 368px); min-height: 0 }
+#lab { display: flex; flex-direction: column; min-width: 0; min-height: 0 }
+#viewport { position: relative; flex: 1; min-height: 0; isolation: isolate; background: #141619; overflow: hidden }
+#scene { position: absolute; width: 100%; height: 100%; inset: 0; outline: 0; cursor: grab; touch-action: none }
+#scene.aim { cursor: crosshair }
+#scene:active { cursor: grabbing }
+#views, #labels, #hint, #axis, #legend, #error { position: absolute; pointer-events: none; user-select: none }
+#views { top: 20px; left: 20px; right: 20px; display: flex; justify-content: space-between; gap: 5px }
+.toolbar { padding: 2px; gap: 1px; color: var(--mid); background: #212226e8; border: 1px solid #ffffff17; border-radius: 9px; box-shadow: 0 2px 6px #0002; pointer-events: auto }
+.toolbar .picker { padding: 0 10px; color: #e4e5e7; font-size: 13px }
+.toolbar .picker:hover { background: #ffffff08 }
+.toolbar .picker + button::before { content: ""; position: absolute; left: -1px; width: 1px; height: 17px; background: #ffffff1c }
+.toolbar button { position: relative; color: #a7a9b0 }
+.toolbar button[aria-pressed="true"] { background-color: #393b41; color: white; box-shadow: 0 1px 2px #0002 }
+#labels { top: 80px; inset-inline: 0; display: flex; justify-content: space-around; color: #ddd; text-align: center; font-weight: 500 }
+#labels small { margin-top: 3px; display: block; font: 11px var(--mono); color: #abadb4 }
+#viewport.pair::after { content: ""; width: 1px; height: 100%; position: absolute; top: 0; left: 50%; background: #ffffff15; pointer-events: none; z-index: 0 }
+#legend, #error { left: 50%; top: 80px; transform: translateX(-50%); font-size: 12px; color: #ddd; text-align: center; white-space: nowrap; padding: 7px 11px; border: 1px solid #ffffff10; background-color: #16181bdd; border-radius: 7px }
+#legend { display: flex; align-items: center; gap: 8px }
+#legend .scale { width: 100px; height: 6px; background: linear-gradient(to right,#203b88,#2cc5dc,#ffe878,#ff562b); border-radius: 3px }
+#legend .key { width: 9px; height: 9px; border-radius: 50% }
+.pair #legend { top: auto; bottom: 62px }
+#error { top: 50%; white-space: normal; pointer-events: auto; max-width: 80%; padding: 18px; font-size: 14px }
+#axis { width: 78px; height: 78px; left: 16px; bottom: 15px }
+#hint { bottom: 24px; left: 50%; transform: translateX(-50%); font-size: 12px; gap: 22px; color: #aaadb4; text-shadow: 0 1px 4px #151619 }
+#hint svg { width: 16px; height: 16px }
+footer { height: 75px; border-top: 1px solid var(--edge); padding: 0 26px 0 20px }
+.tools { gap: 6px }
+.tools .square { width: 36px; height: 36px }
+.tools svg { width: 20px; height: 20px }
+#play { background: #2c2d32; color: white }
+#play:disabled { color: #8e9098; background: #232429 }
+#play:not(:disabled):hover { background: #3a3d44 }
+.speed { margin-left: 9px; width: 82px; justify-content: space-between; border: 1px solid #38393e; font-size: 13px; font-variant-numeric: tabular-nums }
+.metrics { display: flex; align-items: center; text-align: left; gap: clamp(18px,3vw,48px) }
+.metrics div { display: grid; gap: 2px; min-width: 44px }
+.metrics div:first-child { min-width: 91px }
+.metrics span { font-size: 12px; color: var(--faint) }
+.metrics output { font: 14px/1.4 var(--mono) }
+.metrics small { color: #b3b4ba; font-size: 12px }
+aside { border-left: 1px solid var(--edge); display: flex; flex-direction: column; min-height: 0; min-width: 0 }
+#impactType {
+  display: grid; grid-template-columns: 1.2fr .9fr .95fr; gap: 3px; flex-shrink: 0;
+  margin: 16px var(--pad) 0; padding: 3px; background: #121316;
+  border: 1px solid #343539; border-radius: 9px;
+}
+#impactType button { height: 33px; gap: 7px; font-size: 13px; border-radius: 6px }
+#impactType button[aria-pressed="true"] { background: #323339; color: #fff; box-shadow: 0 1px 3px #0005 }
+#impactType button[aria-pressed="true"] i { color: #ff7950 }
+#impactType svg { width: 17px; height: 17px }
+#dropSettings .slider { margin-top: 14px; gap: 6px }
+#impactSpeed { color: #e0e1e4 }
+#measurements { position: absolute; inset: 0; pointer-events: none; overflow: hidden }
+.clearance {
+  position: absolute; width: 13px; border-block: 1px solid #c5c7ccaa;
+  display: flex; align-items: center; color: #e4e6eb; font: 12px var(--mono); white-space: nowrap;
+}
+.clearance::before { content: ""; height: 100%; border-left: 1px dashed #c5c7cc88; margin-left: 6px }
+.clearance span { margin-left: 10px; text-shadow: 0 1px 4px #000 }
+#settings, .notes { flex: 1; overflow: auto; scrollbar-width: thin; scrollbar-color: #44454b transparent; overscroll-behavior: contain }
+#settings > section, #settings > details { border-bottom: 1px solid var(--edge); padding: var(--pad) }
+#settings > details { padding-block: 0 }
+.heading { justify-content: space-between }
+h2 { font-size: 16px; letter-spacing: -.3px; line-height: 24px; font-weight: 600; gap: 9px }
+h2 svg { width: 19px; height: 19px }
+#geometry { margin-bottom: 22px }
+#height { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums }
+#shapes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(61px, 1.25fr); gap: 4px; margin-top: 13px }
+#shapes button { height: 60px; flex-direction: column; gap: 5px; font-size: 11px; border: 1px solid #35363b; background: #222327 }
+#shapes button:hover { background: #292b30; border-color: #55565c }
+#shapes button[aria-pressed="true"] { color: #fff; background: #352520; border-color: var(--accent) }
+#shapes svg { width: 23px; height: 23px; stroke-width: 1.4 }
+#shapes button[aria-pressed="true"] svg { color: #ff815c }
+#more { font-size: 12px; color: #afb1b8; gap: 4px }
+#more:hover { color: #eee }
+#more[aria-expanded="true"] i, details[open] summary i:last-child { transform: rotate(180deg) }
+#materials, #walls, #lanes { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; margin-top: 18px }
+#materials button, #walls button, #lanes button { flex-direction: column; position: relative; background: #222327; border: 1px solid #35363b; border-radius: 8px; height: 78px; font-size: 12px; gap: 6px }
+#materials button:hover, #walls button:hover, #lanes button:hover { background: #292b30; border-color: #55565c }
+#materials button[aria-pressed="true"], #walls button[aria-pressed="true"], #lanes button[aria-pressed="true"] { border-color: var(--accent); background: #352520; color: #fff }
+#materials canvas { width: 36px; height: 36px; filter: drop-shadow(0 3px 3px #0007) }
+#lanes, #walls { grid-template-columns: repeat(2,minmax(0,1fr)) }
+#lanes button { height: 34px }
+#families { display: flex; margin-top: 11px; gap: 2px; border-bottom: 1px solid #343539 }
+#families button { flex: 1 1 auto; height: 31px; padding: 0 3px; font-size: 12px; color: #aeb0b7; border-radius: 0; border-bottom: 2px solid transparent }
+#families button:hover { color: #fff }
+#families button[aria-pressed="true"] { color: #ff926d; border-color: var(--accent) }
+#materials, #walls { margin-top: 12px }
+#materialInfo, #relaxHint { font-size: 12px; line-height: 1.45; margin: 10px 0 0; color: #afb1b8 }
+#materialInfo strong { color: #e2e3e7; font-weight: 550 }
+#relaxHint { margin: 0 0 10px }
+#parameters input:disabled { opacity: .45 }
+#paper p { margin: 14px 0 10px; font-size: 12px; color: var(--faint) }
+#paper button { height: 54px; font-size: 12px; gap: 2px }
+#paper small { font: 10px var(--mono); color: var(--faint) }
+.slider { display: grid; gap: 10px; margin-top: 20px; color: #d0d1d6; font-size: 13px }
+.slider label, .inside label { display: flex; justify-content: space-between; align-items: center; gap: 8px }
+.value, .inside input, .inside select {
+  background: #232428; border: 1px solid #37383d; color: #eee; font: 12px/1 var(--mono);
+  border-radius: 6px; height: 29px; padding: 0 9px; text-align: right;
+}
+.value { display: flex; align-items: center; gap: 6px; width: 85px }
+.value input { background: transparent; font: inherit; color: inherit; text-align: right; width: 100%; padding: 0 }
+.value:focus-within { border-color: var(--accent) }
+.value input:focus-visible { outline: 0 }
+.value span { color: #a4a6ad; font: 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; white-space: nowrap }
+input[type="number"] { appearance: textfield; -moz-appearance: textfield }
+input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0 }
+input[type="range"] {
+  appearance: none; cursor: pointer; height: 14px; width: 100%; padding: 0; margin: 0;
+  background: linear-gradient(to right, var(--accent) 0% var(--pct), #414247 var(--pct) 100%) center / 100% 3px no-repeat;
+}
+input[type="range"]::-webkit-slider-thumb { appearance: none; width: 13px; height: 13px; border-radius: 50%; background: #f4f4f5; box-shadow: 0 0 0 1px #0003, 0 1px 3px #0006 }
+input[type="range"]::-moz-range-thumb { border: 0; width: 13px; height: 13px; border-radius: 50%; background: #f4f4f5; box-shadow: 0 1px 3px #0006 }
+.energy { gap: 4px; font: 12px var(--mono); color: #c7c8cf }
+.energy svg { color: var(--accent); width: 15px; height: 15px }
+summary { gap: 9px; color: var(--mid); font-size: 14px; padding: 21px 0; list-style: none }
+summary::-webkit-details-marker { display: none }
+summary i:last-child { margin-left: auto }
+.inside { padding-bottom: 20px }
+.inside label { font-size: 13px; color: var(--mid); margin-bottom: 12px }
+.inside input { width: 92px }
+.inside select { font-family: inherit; text-align: left; width: 145px; padding: 0 5px }
+#focusHint { margin: 0 0 14px; font-size: 12px; color: var(--faint) }
+#settings #solverControls {
+  display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 8px 10px; padding-block: 14px;
+}
+#solverControls label { display: grid; gap: 5px; margin: 0; font-size: 12px }
+#solverControls select { width: 100%; min-width: 0; height: 32px }
+#solverControls p { grid-column: 1/-1; margin: 0; font-size: 12px; color: var(--faint) }
+#solverNote { order: 1 }
+#properties { display: grid; grid-template-columns: 1fr auto; gap: 6px; font-size: 12px; color: var(--faint); margin-block: 19px }
+#properties dd { margin: 0; font: 12px/1.4 var(--mono); text-align: right; color: var(--mid) }
+h3 { margin: 21px 0 12px; font-size: 14px; color: #fff }
+#restore { margin-top: 16px; font-size: 13px; height: 32px }
+#restore svg { width: 16px }
+.launch { margin-top: auto; padding: 16px var(--pad) 20px; background: var(--bg) }
+#fire { position: relative; width: 100%; height: 48px; background: var(--accent); color: #171311; font-weight: 650; font-size: 15px; border-radius: 8px; gap: 9px; box-shadow: inset 0 1px #ffffff30 }
+#fire svg { width: 21px; height: 21px }
+#fire:hover:not(:disabled) { background: #ff764c; color: #100e0d }
+#fire:disabled { opacity: .55 }
+kbd { font: 11px var(--mono); border: 1px solid #ffffff30; padding: 3px 6px; border-radius: 4px }
+#fire kbd { position: absolute; right: 14px; color: #431707; border-color: #46170657; padding: 3px 5px; font: 11px/1.1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif }
+dialog { width: min(490px,92vw); max-height: 85dvh; padding: 0; background: #202125; border: 1px solid #414247; border-radius: 14px; box-shadow: 0 15px 90px #0008 }
+dialog[open] { display: flex; flex-direction: column }
+dialog::backdrop { background: #0009; backdrop-filter: blur(4px) }
+dialog .heading { padding: 14px 16px 14px 24px; border-bottom: 1px solid #ffffff10 }
+.notes { padding: 6px 24px 24px; font-size: 14px; line-height: 1.55; color: var(--mid) }
+.notes p { margin-top: 12px }
+.notes a { color: #ff9269 }
+.keys { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 12px }
+.keys kbd { margin-right: 6px }
+@media (max-width: 1100px) {
+  :root { --pad: 20px }
+  #hint { left: auto; right: 20px; transform: none; gap: 14px }
+  #hint span { gap: 5px }
+  .metrics { gap: 18px }
+  footer { padding-inline: 15px }
+}
+@media (max-height: 830px) {
+  :root { --pad: 19px }
+  header { height: 59px }
+  #geometry { margin-bottom: 16px }
+  #shapes { margin-top: 10px }
+  #shapes button { height: 53px; gap: 3px }
+  #materials button { height: 70px; gap: 4px }
+  #materials canvas { height: 33px; width: 33px }
+  .slider { gap: 6px; margin-top: 14px }
+  summary { padding-block: 17px }
+  .launch { padding-top: 12px; padding-bottom: 14px }
+  footer { height: 67px }
+}
+@media (max-width: 920px) {
+  #hint span:nth-child(2) { display: none }
+  .tools { gap: 1px }
+  .speed { margin-left: 3px; width: 72px; padding: 0 5px }
+  .metrics { gap: 12px }
+  .metrics div { min-width: 38px }
+  .metrics div:first-child { min-width: 78px }
+  .metrics output { font-size: 13px }
+  #views { top: 12px; left: 12px; right: 12px }
+  .toolbar .picker { font-size: 12px; gap: 5px; padding: 0 6px }
+  .toolbar .square { width: 30px }
+  #axis { left: 7px; bottom: 9px; width: 66px; height: 66px }
+  #legend { font-size: 11px }
+}
+@media (max-width: 775px) {
+  body { overflow: auto; height: auto }
+  header { padding: 0 12px; height: 54px; gap: 11px }
+  h1 { font-size: 21px; gap: 4px }
+  h1 img { width: 23px; height: 26px }
+  .experiment { font-size: 12px; gap: 4px; padding: 0 3px; margin-left: 0 }
+  .experiment i:first-child, #help span, .state + .divider, .fps { display: none }
+  #help { height: 34px }
+  main { display: block }
+  #viewport { flex: none; height: clamp(320px,48svh,550px) }
+  #hint { font-size: 11px; bottom: 14px; right: 14px }
+  #axis { width: 54px; height: 54px; bottom: 4px; left: 4px }
+  #labels { top: 57px; font-size: 12px }
+  #labels small { font-size: 10px }
+  .pair #legend { bottom: 44px }
+  .toolbar .picker { gap: 4px; padding: 0 5px; height: 29px; font-size: 11px }
+  .toolbar svg { width: 16px; height: 16px }
+  .toolbar .square { width: 27px; height: 29px }
+  #views { left: 8px; right: 8px; top: 8px }
+  footer { height: 58px; border-bottom: 1px solid var(--edge); padding: 0 11px }
+  .tools .square { width: 30px; height: 30px }
+  .tools svg { width: 17px; height: 17px }
+  .speed { width: 61px; height: 30px; font-size: 11px; gap: 0 }
+  .metrics { gap: 10px; text-align: right }
+  .metrics span, .metrics output, .metrics small { font-size: 11px }
+  .metrics div { min-width: 32px }
+  .metrics div:first-child { min-width: 64px }
+  aside { border-left: 0; padding-bottom: calc(76px + env(safe-area-inset-bottom)) }
+  #settings { overflow: visible }
+  .launch { position: fixed; z-index: 2; left: 0; bottom: 0; width: 100%; padding: 11px 18px calc(13px + env(safe-area-inset-bottom)); border-top: 1px solid var(--edge) }
+  #fire kbd { display: none }
+  #materials button { height: 68px; gap: 4px }
+  #materials canvas { width: 32px; height: 32px }
+}
+@media (max-width: 540px) {
+  :root { --pad: 16px }
+  #full { display: none }
+  header { gap: 9px }
+  #status { font-size: 11px; gap: 5px; min-width: 0 }
+  #materials button { height: 61px; font-size: 11px }
+  #materials canvas { width: 29px; height: 29px }
+  #families button { font-size: 11px }
+  .toolbar .picker i:first-child { display: none }
+}
+@media (max-width: 365px) {
+  header { padding: 0 8px }
+  .state, .metrics div:last-child { display: none }
+}
+
+/* First-person mode occupies the whole lab. Keep the surrounding experiment
+   controls mounted so the user can return to a paused setup. */
+body.inRoom { height:100dvh; overflow:hidden }
+.inRoom main { display:flex }
+.inRoom #lab { flex:1 }
+.inRoom #viewport { flex:1; height:auto }
+.inRoom aside, .inRoom footer, .inRoom #views, .inRoom #hint, .inRoom #axis,
+.inRoom #legend, .inRoom #labels, .inRoom #measurements, .inRoom #viewport::after { display:none }
+.inRoom #scene { cursor:crosshair }
+#roomHud { position:absolute; inset:0; pointer-events:none; user-select:none; --inset:22px }
+#roomActions, #roomFocus, #roomKeys, #roomStick, #roomThrow {
+  position:absolute; display:flex; align-items:center; border:1px solid #ffffff26;
+  background:#16171be8; color:#f6f6f7; border-radius:9px; box-shadow:0 2px 8px #0002;
+  font-size:13px; white-space:nowrap;
+}
+#roomFocus { top:var(--inset); left:var(--inset); gap:10px; padding:0 14px; height:41px }
+#roomFocus strong { font-weight:550 }
+#roomIcon { color:#ff8d60 }
+#roomIcon svg { width:21px; height:21px }
+#roomDistance { color:#c8cacd; font:12px var(--mono); border-left:1px solid #ffffff38; padding-left:11px }
+#roomActions { top:var(--inset); right:var(--inset); padding:3px; gap:3px; pointer-events:auto }
+#roomActions button { height:33px; padding:0 11px; color:#f2f2f3; font-size:13px; border-radius:6px }
+#roomActions button:hover { background:#ffffff1c }
+#roomActions #roomExit { background:#ffffff12 }
+#roomActions #roomExit:hover { background:#ffffff2b }
+#roomKeys { bottom:var(--inset); left:50%; transform:translateX(-50%); padding:10px 15px; gap:20px; font-size:12px; color:#dcddde }
+#roomKeys span { display:flex; gap:3px; align-items:center }
+#roomKeys kbd { background:#ffffff0b; padding:2px 5px; color:#fff }
+#roomKeys kbd:last-of-type, #roomKeys i { margin-right:4px }
+#reticle { position:absolute; top:50%; left:50%; width:26px; height:26px; transform:translate(-50%,-50%); filter:drop-shadow(0 1px 1.5px #111) }
+#reticle::before, #reticle::after { content:""; position:absolute; inset:12px 0; background:linear-gradient(to right,white 26%,transparent 26% 74%,white 74%) }
+#reticle::after { transform:rotate(90deg) }
+#reticle b { position:absolute; inset:11px; border-radius:50%; background:white }
+#reticle.onTarget b { background:var(--accent); box-shadow:0 0 0 1px #5e260ed9 }
+#reticle.impact { animation:hit .19s ease-out }
+@keyframes hit { from { transform:translate(-50%,-50%) rotate(45deg) scale(1.45) } }
+#roomBar { display:flex; align-items:center; gap:16px; min-height:64px; padding:0 24px; border-top:1px solid var(--edge); background:#17181b }
+.roomSpeedLabel { font-size:13px; font-weight:500 }
+#roomSpeed { display:flex; align-items:center; padding:3px; gap:3px; border:1px solid #38393e; background:#111215; border-radius:8px }
+#roomSpeed button { height:30px; padding-inline:13px; font-size:13px; font-variant-numeric:tabular-nums }
+#roomSpeed [aria-pressed="true"] { background:#39251e; color:#ff956e; box-shadow:inset 0 0 0 1px #fd6b37 }
+#roomBar .metrics div { min-width:54px }
+#roomStick, #roomThrow { display:none; pointer-events:auto; touch-action:none }
+@media (pointer:coarse), (max-width:775px) {
+  #roomHud { --inset:12px }
+  #roomKeys, .roomSpeedLabel, #roomReset span { display:none }
+  #roomStick, #roomThrow { display:flex; border-radius:50%; bottom:24px; justify-content:center }
+  #roomStick { width:105px; height:105px; left:22px; background:#17181b66; border-color:#fff8 }
+  #roomStick b { width:46px; height:46px; background:#ffffffad; border-radius:50%; border:1px solid #fffc }
+  #roomThrow { width:78px; height:78px; right:22px; bottom:33px; background:var(--accent); color:#170d09; flex-direction:column; gap:1px; font-weight:600 }
+  #roomThrow svg { width:26px; height:26px }
+  #roomBar { min-height:59px; padding:0 12px env(safe-area-inset-bottom); gap:5px }
+}
+@media (max-width:540px) {
+  #roomHud { --inset:9px }
+  #roomBar .metrics div { min-width:32px }
+  #roomSpeed button { padding-inline:6px; font-size:11px }
+  #roomFocus { padding:0 8px; gap:6px; font-size:12px; height:37px }
+  #roomActions button { padding:0 7px; height:29px; gap:5px; font-size:12px }
+  #roomDistance { display:none }
+  #impactType button { gap:5px }
+}
+@media (max-width:370px) {
+  #roomBar .metrics div:last-child, #roomIcon { display:none }
+}

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Frakture playback benchmark</title>
+<link rel="icon" href="../mark.svg">
+<style>
+  body { margin:0; overflow:hidden; background:#191a1d }
+  iframe { display:block; width:100vw; height:100vh; border:none }
+  pre { position:fixed; top:0; left:0; margin:0; padding:10px 14px; background:#101114ee; color:#eee; pointer-events:none; white-space:pre-wrap }
+</style>
+<iframe title="Frakture"></iframe>
+<pre id="log">Loading Frakture…</pre>
+<script type="module">
+const app=document.querySelector('iframe'), log=document.getElementById('log');
+const el=id=>app.contentDocument.getElementById(id);
+const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+const time=()=>parseFloat(el('time').textContent);
+const change=(id,value)=>{
+  el(id).value=value;
+  el(id).dispatchEvent(new Event('change'));
+};
+function verify() {
+  if(document.hidden) throw Error('Keep the benchmark tab visible and reload.');
+  if(el('error') && !el('error').hidden) throw Error(el('error').textContent);
+}
+async function ready() {
+  const deadline=performance.now()+20000;
+  while(el('status')?.textContent!=='Ready'){
+    verify();
+    if(performance.now()>deadline) throw Error('Simulator did not become ready');
+    await frame();
+  }
+  await frame();
+  await frame();
+}
+
+async function run(shape,material,drop,pair=false) {
+  change('experiment',pair?'pair':'single');
+  el(drop?'dropMode':'projectileMode').click();
+  el('shapes').querySelector('[data-shape="'+shape+'"]').click();
+  el('materials').querySelector('[data-key="'+material+'"]').click();
+  await ready();
+  const name=[material,shape,drop?'drop':'shot',pair?'vs steel':''].join(' ').trim();
+  const t0=performance.now();
+  let last=t0, previous=0, worst=0, frames=0;
+  el('fire').click();
+  while(previous<1200) {
+    await frame();
+    verify();
+    const now=performance.now(), current=time();
+    if(now-t0>15000) throw Error('Playback timed out on '+name);
+    if(current>previous) {
+      frames++;
+      worst=Math.max(worst,now-last);
+      previous=current;
+      last=now;
+    }
+    if(el('status').textContent==='Settled') break;
+  }
+  el('play').click();
+  const duration=last-t0;
+  if(!frames || !parseInt(el('splits').textContent)) throw Error('No fracture in '+name);
+  log.textContent+='\n'+name.padEnd(28)+(1000*frames/duration).toFixed(1)+' fps   '+
+    (previous/duration).toFixed(3)+'×    '+worst.toFixed(1)+' ms';
+}
+
+try {
+  app.src=location.search==='?offline'?'../dist/frakture.html':'../index.html';
+  await ready();
+  const gl=el('scene').getContext('webgl2'), info=gl.getExtension('WEBGL_debug_renderer_info');
+  log.textContent=innerWidth+' × '+innerHeight+' · 10 mm · 1× · '+(info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):'WebGL 2')+
+    '\nCase                        Updates    Rate      Longest gap';
+  await run('plate','glass',false);
+  await run('vase','ceramic',true);
+  await run('pot','glass',false);
+  await run('bowl','glass',true);
+  await run('sculpture','glass',false);
+  await run('vase','glass',true,true);
+  document.title='PASS';
+} catch(error) {
+  log.textContent+='\n'+error.message;
+  document.title='FAIL';
+  throw error;
+}
+</script>
+</html>
