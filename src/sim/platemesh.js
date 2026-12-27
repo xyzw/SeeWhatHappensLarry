@@ -88,21 +88,23 @@ export function buildPlate({ width, height, thickness, h, layers = 1, seed = 1, 
     }
   }
 
+  const massBudgetFraction = focusedAreaFraction(p2, t2, focus, width*height);
+  return { ...prismMesh(X, t2, layers, rng, torder), massBudgetFraction, tri2d: { pts: p2, tris: t2 } };
+}
+
+export function focusedAreaFraction(p2, t2, focus, totalArea) {
   // A mass budget based on the entire wall would concentrate too much
   // added mass at the strike. Measure the fine patch, including clipping
   // by the plate edges, with the centroids of the actual prisms.
-  let massBudgetFraction = 1;
-  if (focus) {
-    let area = 0;
-    for (let i = 0; i < t2.length; i += 3) {
-      const a = 2*t2[i], b = 2*t2[i+1], c = 2*t2[i+2];
-      const x = (p2[a]+p2[b]+p2[c])/3, y = (p2[a+1]+p2[b+1]+p2[c+1])/3;
-      if (Math.hypot(x-focus.aim[0], y-focus.aim[1]) > focus.radius) continue;
-      area += .5 * ((p2[b]-p2[a])*(p2[c+1]-p2[a+1]) - (p2[b+1]-p2[a+1])*(p2[c]-p2[a]));
-    }
-    massBudgetFraction = Math.min(1, area / (width*height));
+  if (!focus) return 1;
+  let area = 0;
+  for (let i = 0; i < t2.length; i += 3) {
+    const a = 2*t2[i], b = 2*t2[i+1], c = 2*t2[i+2];
+    const x = (p2[a]+p2[b]+p2[c])/3, y = (p2[a+1]+p2[b+1]+p2[c+1])/3;
+    if (Math.hypot(x-focus.aim[0], y-focus.aim[1]) > focus.radius) continue;
+    area += .5 * ((p2[b]-p2[a])*(p2[c+1]-p2[a+1]) - (p2[b+1]-p2[a+1])*(p2[c]-p2[a]));
   }
-  return { ...prismMesh(X, t2, layers, rng, torder), massBudgetFraction, tri2d: { pts: p2, tris: t2 } };
+  return Math.min(1, area / totalArea);
 }
 
 /** Quality statistics used by tests and the HUD. */

@@ -1,5 +1,6 @@
 import { Vector3 } from '../../vendor/three/three.module.js';
-import { delaunay, poissonDisk } from '../sim/delaunay.js';
+import { delaunay, focusedScale, poissonDisk } from '../sim/delaunay.js';
+import { focusedAreaFraction } from '../sim/platemesh.js';
 import { prismMesh } from '../sim/prisms.js';
 import { mulberry32 } from '../sim/rng.js';
 
@@ -33,21 +34,27 @@ export function glassMesh(target,point) {
   // along both slanted pillars to keep the boundary cells well shaped.
   const impact=new Vector3().subVectors(point,origin);
   const fx=impact.dot(along), fy=impact.dot(up);
-  const scale=(x,y)=>Math.min(1.42,1+.10*Math.hypot(x-fx,y-fy)/spacing);
-  scale.max=1.42;
+  // Use Frakture's focused plate sampler in the windshield's local plane.
+  // Keep the fixed rim and physical contact footprint at their original size.
+  const radius=target.root.userData.focusRadius;
+  const focus=radius && {aim:[fx,fy],radius,outer:1.42*spacing};
+  const h=focus ? .75*spacing : spacing;
+  const scale=focus ? focusedScale(h,focus,.18)
+    : (x,y)=>Math.min(1.42,1+.10*Math.hypot(x-fx,y-fy)/spacing);
+  if(!focus) scale.max=1.42;
   const clearance=(x,y)=>{
     const v=y/height, dx=x-skew*v;
     return Math.min(y,height-y,dx/Math.hypot(1,skew/height),
       (width(v)-dx)/Math.hypot(1,(skew+top-bottom)/height));
   };
   const rim=fixed.length/2;
-  if(clearance(fx,fy)>.75*spacing) fixed.push(fx,fy);
+  if(clearance(fx,fy)>.75*h) fixed.push(fx,fy);
   const rng=mulberry32(1237+Math.round(area*1000));
   const points=poissonDisk(Math.min(0,skew),0,Math.max(bottom,skew+top),height,
-    .58*spacing,rng,fixed,.48*spacing,30,scale);
+    .58*h,rng,fixed,.48*h,30,scale);
   for(let i=fixed.length;i<points.length;i+=2) {
     const x=points[i], y=points[i+1];
-    if(clearance(x,y)>=.48*spacing*scale(x,y)) fixed.push(x,y);
+    if(clearance(x,y)>=.48*h*scale(x,y)) fixed.push(x,y);
   }
   const triangles=delaunay(Float64Array.from(fixed));
   const X=new Float64Array(fixed.length*3);
@@ -63,6 +70,7 @@ export function glassMesh(target,point) {
     p.addScaledVector(normal,-2*d).toArray(X,3*i+3);
   }
   const mesh=prismMesh(X,triangles,1,rng);
+  if(focus) mesh.massBudgetFraction=focusedAreaFraction(fixed,triangles,focus,area);
   // Boundary columns precede the interior samples. Clamp both faces to
   // the frame, leaving the interior free to bend and tear on impact.
   const clamp=(x,y,z,node)=>node<2*rim;

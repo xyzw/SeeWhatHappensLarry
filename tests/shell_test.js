@@ -91,7 +91,25 @@ const right=windshield(car(new Scene()).find(t=>t.name==='Windshield'),.70);
 check(left.z<-.1 && right.z>.1,'moving the strike across the windshield shifts the detached mass across the centreline');
 const followup=aim(screen,.70,left.shell);
 check(!!followup,'the far side is still attached and can be struck');
+const initial=left.shell.sim;
 if(followup) strike('Repeat swing',left.shell,followup);
+check(left.shell.sim===initial,'a hit outside the fine zone keeps the damaged mesh');
+
+// The player can inspect one spot, then turn before making first contact.
+// These hits also exercise a pair of different meshes with equal index counts.
+const pane=car(new Scene()).find(t=>t.name==='Windshield');
+const preview=new Shell(pane,aim(pane,.25).point);
+preview.setView('stress');
+const redirected=aim(pane,.40),direct=new Shell(pane,redirected.point);
+preview.strike(redirected,redirected.face.normal);
+const {world:w}=preview.sim;
+check(preview.sim.viewMode==='stress' && preview.plate.mesh.visible &&
+  preview.stats.tets===direct.stats.tets && preview.focus.equals(redirected.point) &&
+  w.tet.every((n,i)=>n===direct.sim.world.tet[i]) &&
+  preview.plate.edge.geometry.drawRange.count===direct.plate.edge.geometry.drawRange.count,
+  'moving off the inspected spot refines at contact with no spurious crack edges');
+check(preview.radius===.095 && w.bodies[0].addedMass<=w.bodies[0].mass*.02*preview.sim.cfg.mesh.massBudgetFraction,
+  'refinement preserves the crowbar footprint and limits mass scaling to the fine patch');
 
 for(const lamp of parts.filter(t=>t.kind==='lamp')) {
   const hit=aim(lamp,.30);

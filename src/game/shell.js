@@ -41,8 +41,7 @@ export class Shell {
     const config=vase ? {wall:{shape:'vase',h:.032,thickness:.014,seed:133},world:{groundY:-.86}}
       : glassMesh(target,point);
     const sim=this.sim=new LaneSim({...config,material,fragments});
-    // Spread contact over roughly one sample spacing on the curved glass.
-    // A windshield-sized patch would load most of a small window at once.
+    // Scale contact with the original pane size, independent of refinement.
     this.radius=vase ? .078 : Math.min(.095,1.1*config.spacing);
     if(vase) sim.fragments.pedestalHalf=.386;
     const surface=this.surface=new T.Group();
@@ -90,10 +89,21 @@ export class Shell {
     return body?.fixed && body.nodes.some(i=>!sim.world.clamped[i]);
   }
   strike(hit,normal) {
-    const {root,sim,plate}=this;
+    const {root,plate}=this;
     const p=root.worldToLocal(hit.point.clone());
     const inward=normal.clone().negate().transformDirection(root.matrixWorld.clone().invert());
     const first=this.stats.steps===0;
+    // The sight may have moved since the player entered the stress view.
+    // Recenter only at contact, never while aiming or after any damage.
+    if(first && !this.solving && root.userData.focusRadius &&
+        this.focus.distanceToSquared(hit.point)>.0004) {
+      const {cfg,viewMode}=this.sim;
+      this.sim=new LaneSim({...cfg,...glassMesh(this.target,hit.point)});
+      this.sim.viewMode=viewMode;
+      this.focus.copy(hit.point);
+      this.stats.tets=this.sim.world.nTets;
+    }
+    const {sim}=this;
     const body=first ? undefined : sim.fragments.rigids[sim.fragments.nodeRigid[hit.face.a]];
     strikeNodes(sim,p,inward,this.radius,body);
     this.solving=true;

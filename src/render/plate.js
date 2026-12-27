@@ -257,7 +257,7 @@ export class Plate {
     }
   }
 
-  _topology({skin, flat}, n) {
+  _topology({skin, flat, version}, n) {
     const surface = this.skin.geometry, rim = this.rim.geometry, edges = this.edge.geometry;
     const nodes = surface.attributes.position?.count ?? 0;
     const rimIndices = rim.index?.count ?? 0;
@@ -282,9 +282,12 @@ export class Plate {
       surface.setIndex(dynamic(new Index(skin.length),1));
       rim.setIndex(dynamic(new Index(rimSize),1));
       edges.setIndex(dynamic(new Index(2*skin.length),1));
-      this.twin = pairEdges(skin,n);
+      this.twin = null;
       this.previousScalar = null;
     }
+    // A fresh focused mesh can reuse the preview's buffers even when its
+    // triangles have different neighbours. Splits keep the original pairs.
+    if (!this.twin || version === 0) this.twin = pairEdges(skin,n);
     surface.index.array.set(skin);
     surface.index.needsUpdate = true;
     rim.index.array.set(flat);

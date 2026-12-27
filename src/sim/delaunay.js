@@ -188,6 +188,18 @@ export function poissonDisk(x0, y0, x1, y1, r, rng, fixed, margin, tries = 30, s
   return pts;
 }
 
+// Normalised spacing shared by flat plates and unrolled curved panes.
+export function focusedScale(h, focus, growth = .15) {
+  const {aim, radius, outer} = focus;
+  if (!(h > 0 && outer >= h && radius > 0 && aim?.length === 2 && aim.every(Number.isFinite))) {
+    throw new RangeError('Invalid mesh focus');
+  }
+  // Grow the spacing gradually beyond the initial impact patch.
+  const scale = (x,y) => Math.min(outer/h, 1 + growth/h * Math.max(0, Math.hypot(x-aim[0], y-aim[1]) - radius));
+  scale.max = outer/h;
+  return scale;
+}
+
 /**
  * Isotropic, well-shaped triangulation of an axis-aligned rectangle with
  * target edge length h. Boundary samples follow the local spacing;
@@ -199,13 +211,7 @@ export function triangulateRect(x0, y0, x1, y1, h, rng, relaxIters = 4, focus = 
   const fixed = [];
   let scale = null;
   if (focus) {
-    const {aim, radius, outer} = focus;
-    if (!(h > 0 && outer >= h && radius > 0 && aim?.length === 2 && aim.every(Number.isFinite))) {
-      throw new RangeError('Invalid mesh focus');
-    }
-    // Grow the spacing gradually beyond the initial impact patch.
-    scale = (x,y) => Math.min(outer/h, 1 + .15/h * Math.max(0, Math.hypot(x-aim[0], y-aim[1]) - radius));
-    scale.max = outer/h;
+    scale = focusedScale(h, focus);
     // Distribute boundary points uniformly in integral(ds / h(s)). This
     // also handles a shot right next to an edge or corner of the plate.
     const side = (x,y,dx,dy) => {

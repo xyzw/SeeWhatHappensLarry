@@ -8,6 +8,21 @@ import { check, summary } from './harness.js';
 // the steep taper of the quarter window needs to leave a usable FEM timestep.
 const targets=car(new Scene());
 const panes=targets.filter(t=>t.kind==='glass'),lamps=targets.filter(t=>t.kind==='lamp');
+const windshield=panes.find(t=>t.name==='Windshield');
+for(const u of [.25,.5,.75]) {
+  const hit=new Vector3(...windshield.root.userData.glassSurface(u,.52));
+  const {mesh}=glassMesh(windshield,hit);
+  let near=0,far=0;
+  for(let j=0;j<mesh.X.length;j+=6) {
+    const d=hit.distanceTo(new Vector3().fromArray(mesh.X,j));
+    if(d<.19) near++;
+    if(d>.35) far++;
+  }
+  check(near>=24 && far<110 && mesh.nTets<1000,
+    'dense windshield sampling follows the strike without refining the entire surface at u='+u);
+  check(mesh.massBudgetFraction>.02 && mesh.massBudgetFraction<.04,
+    'the fine disk covers about 3% of the windshield at u='+u);
+}
 check(panes.length===6,'the coupe has six individually meshed panes');
 check(lamps.length===4,'four light covers share the curved glass mesh path');
 for(const t of [...panes,...lamps]) {
