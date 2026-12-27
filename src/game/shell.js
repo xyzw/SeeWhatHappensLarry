@@ -17,6 +17,18 @@ function display(sim,plate) {
   for(const mesh of [plate.skin,plate.rim]) mesh.geometry.boundingSphere=null;
 }
 
+// Exercise the same force, fracture and rigid handoff code during loading
+// on a small independent specimen. No game objects or random state change.
+export function warmFracture() {
+  const sim=new LaneSim({wall:{width:.38,height:.24,h:.036,thickness:.014},
+    material:getMaterial('glass'),fragments});
+  strikeNodes(sim,new T.Vector3(0,.14,.007),new T.Vector3(0,0,-1),.09,18);
+  sim.advance(.002,Infinity);
+  finishFEM(sim);
+  sim.advance(.012,Infinity);
+  sim.frame();
+}
+
 export class Shell {
   constructor(target,point) {
     this.root=target?.root ?? new T.Group();
@@ -34,9 +46,8 @@ export class Shell {
       // The new surface follows the same curved boundaries as the car.
       // Keep the rim in place so the player can hit it again.
       this.original=target.meshes ?? this.root.children.slice();
-      for(const child of this.original) child.visible=false;
-    }
-    this.root.add(surface);
+      this.focus=point.clone();
+    } else this.root.add(surface);
     const plate=this.plate=new Plate(surface,material);
     plate.mesh.material.opacity=.25;
     plate.mesh.material.depthWrite=false;
@@ -46,7 +57,7 @@ export class Shell {
       plate.finishes[0].dispose();
       plate.finishes[0]=new T.MeshStandardMaterial({color:tint,metalness:.42,roughness:.145,
         transparent:true,opacity:lamp ? .85 : .65,side:T.FrontSide,envMapIntensity:1.5});
-      this.contactFaces=target.meshes=[plate.skin,plate.rim];
+      this.contactFaces=[plate.skin,plate.rim];
     }
     this.stats={tets:sim.world.nTets,steps:0,splits:0,pieces:1};
     this.solving=false;
@@ -55,6 +66,7 @@ export class Shell {
   }
   setView(mode) {
     if(this.original) {
+      if(!this.surface.parent) this.root.add(this.surface);
       const show=this.solving || this.stats.steps>0 || mode!=='material';
       for(const child of this.original) child.visible=!show;
       this.surface.visible=show;
@@ -82,7 +94,7 @@ export class Shell {
     const radius=kind==='lamp' ? .063 : kind==='ceramic' ? .078 : .118;
     strikeNodes(sim,p,inward,radius,18,2.1,body);
     this.solving=true;
-    if(this.original) this.target.meshes=this.contactFaces;
+    if(this.original) this.setView(sim.viewMode);
     this.stop=sim.time+burst;
     this.until=this.stop+5;
     plate.skin.castShadow=plate.rim.castShadow=false;

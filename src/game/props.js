@@ -15,10 +15,9 @@ const construction={
 };
 
 function assembly(root,id) {
-  const bounds=new T.Box3();
+  const bounds=new T.Box3(),tmp=new T.Box3();
   for(const {geometry} of root.children) {
-    geometry.computeBoundingBox();
-    bounds.union(geometry.boundingBox);
+    bounds.union(geometry.boundingBox ?? tmp.setFromBufferAttribute(geometry.attributes.position));
   }
   const {x:width,y:height,z:depth}=bounds.getSize(new T.Vector3());
   // For the guitar, the stand extends far beyond the actual soundboard.
@@ -108,11 +107,14 @@ function* bind(skins,cells,thickness) {
     const src=skin.geometry,{position,color,uv}=src.attributes,index=src.index.array;
     const coords=[],colors=[],tex=[],weights=[],ids=[],indices=[];
     const vertices=[];
-    for(let i=0;i<position.count;i++) vertices.push([
-      position.getX(i),position.getY(i),position.getZ(i),
-      color.getX(i),color.getY(i),color.getZ(i),
-      uv?.getX(i)??0,uv?.getY(i)??0
-    ]);
+    for(let i=0;i<position.count;i++) {
+      if(i && i%512===0) yield;
+      vertices.push([
+        position.getX(i),position.getY(i),position.getZ(i),
+        color.getX(i),color.getY(i),color.getZ(i),
+        uv?.getX(i)??0,uv?.getY(i)??0
+      ]);
+    }
     for(let i=0;i<index.length;i+=3) {
       if(i%768===0) yield;
       const p=vertices[index[i]],q=vertices[index[i+1]],r=vertices[index[i+2]];
@@ -146,25 +148,73 @@ function* bind(skins,cells,thickness) {
   return bindings;
 }
 
+// The mesh and the mapping from its fracture cells to the painted skin
+// depend only on local geometry. Keep the clipped buffers detached until
+// the player actually strikes the object. A pickup never needs an impact.
+const pending=new WeakMap();
+function planFor(target) {
+  return pending.get(target) ?? {
+    ...assembly(target.root,target.item.id),skins:target.root.children.slice()
+  };
+}
+
+function initialize(plan) {
+  if(plan.sim) return;
+  const {mesh,material,skins}=plan;
+  plan.sim=new LaneSim({mesh,material,clamp:()=>false,
+    wall:{layers:mesh.layers},fracture:{sideWeight:2.5,cutFloor:.2},
+    fragments:{dtCoarse:1/360,wakeGroundSpeed:Infinity,sleepSpeed:.115}});
+  plan.cells=prisms(mesh);
+  plan.binding=bind(skins,plan.cells,mesh.X[5]-mesh.X[2]);
+}
+
+export function* prepareProp(target) {
+  if(!construction[target.item?.id] || (target.item.state && target.item.state!=='display')) return;
+  const plan=planFor(target);
+  pending.set(target,plan);
+  yield;
+  if(pending.get(target)!==plan) return;
+  initialize(plan);
+  while(plan.binding) {
+    yield;
+    // PropImpact takes ownership even if this iterator was mid-clip.
+    if(pending.get(target)!==plan || !plan.binding) return;
+    const result=plan.binding.next();
+    if(result.done) {
+      plan.binding=null;
+      plan.bound=result.value;
+    }
+  }
+}
+
+export function cancelProp(target) {
+  pending.delete(target);
+}
+
 export class PropImpact {
   constructor(target,hit,normal) {
-    const {root,item}=target;
+    const {root}=target;
     this.target=target;
-    this.skins=root.children.slice();
-    const {mesh,material,h}=assembly(root,item.id);
-    const sim=this.sim=new LaneSim({mesh,material,clamp:()=>false,
-      world:{groundY:-root.position.y},wall:{layers:mesh.layers},
-      fracture:{sideWeight:2.5,cutFloor:.2},
-      fragments:{dtCoarse:1/360,wakeGroundSpeed:Infinity,sleepSpeed:.115}});
-    if(root.position.y>0) sim.fragments.pedestalHalf=.386;
+    const plan=planFor(target);
+    pending.delete(target);
+    initialize(plan);
+    const {sim,mesh,h,skins,cells,binding,bound}=plan;
+    this.sim=sim;
+    this.skins=skins;
+    this.cells=cells;
+    this.binding=binding;
+    this.ready=bound;
+    this.offsets=new Int32Array(6*cells.length);
+    // worldToLocal updates matrixWorld, including parent transforms. Height
+    // and orientation may have changed since the idle preparation.
     const point=root.worldToLocal(hit.point.clone());
     const direction=normal.clone().negate().transformDirection(root.matrixWorld.clone().invert());
+    const elevation=root.matrixWorld.elements[13];
+    sim.world.groundY=-elevation;
+    if(elevation>0) sim.fragments.pedestalHalf=.386;
     strikeNodes(sim,point,direction,1.62*h,17);
     this.stats={tets:mesh.nTets,steps:0,splits:0,pieces:1};
     for(const skin of this.skins) skin.castShadow=false;
-    this.cells=prisms(mesh);
-    this.binding=bind(this.skins,this.cells,mesh.X[5]-mesh.X[2]);
-    this.offsets=new Int32Array(6*this.cells.length);
   }
   step(budgetMs,dt) {
     if(this.done) return false;
@@ -183,18 +233,22 @@ export class PropImpact {
         const result=this.binding.next();
         if(result.done) {
           this.binding=null;
-          this.bound=result.value;
-          for(const {skin,g} of this.bound) {
-            skin.geometry.dispose();
-            skin.geometry=g;
-            skin.frustumCulled=false;
-            skin.material.side=T.DoubleSide;
-            skin.material.needsUpdate=true;
-          }
+          this.ready=result.value;
           break;
         }
       } while(clock()-start<budgetMs);
       if(this.binding) return true;
+    }
+    // A draw can precede the first budgeted step. Swap geometry only when
+    // its deformed positions and normals will be written in this same step.
+    if(this.ready) {
+      this.bound=this.ready;
+      this.ready=null;
+      for(const {skin,g} of this.bound) {
+        skin.geometry.dispose();
+        skin.geometry=g;
+        skin.frustumCulled=false;
+      }
     }
     if(sim.time>=end) sim.advance(sim.time+dt,Math.max(.1,budgetMs-(clock()-start)));
     sim.fragments.syncPositions();

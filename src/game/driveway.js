@@ -4,6 +4,9 @@ import { car } from './car.js';
 import { loot } from './loot.js';
 import { street } from './street.js';
 import { Damage } from './damage.js';
+import { warmFracture } from './shell.js';
+import { preparePaint } from './metal.js';
+import { prepareProp } from './props.js';
 import { Crowbar } from './bar.js';
 
 const REACH=2.32, Z=-4.42;
@@ -75,11 +78,55 @@ export class Driveway {
       t.bounds=new T.Box3().setFromObject(t.root).expandByScalar(.03);
       t.meshes=[];
       t.root.traverseVisible(o=>{ if(o.isMesh) t.meshes.push(o); });
+      if(t.kind==='metal' && !t.item) t.meshes.forEach(preparePaint);
     }
     this.cast=new T.Raycaster();
     this.cast.far=8;
     this.focus=null;
     this.direction=new T.Vector3();
+  }
+
+  async prepare() {
+    // Prepare the opening shot from the actual player pose, independently
+    // of the title camera. Keep it detached and the pawn inventory intact.
+    const {renderer,camera,scene,bar,targets,damage}=this;
+    const s=this.layout.spawn;
+    const origin=new T.Vector3(s.x,s.y,s.z);
+    const direction=new T.Vector3(0,0,-1).applyEuler(new T.Euler(s.pitch,s.yaw,0,'YXZ'));
+    const ray=new T.Raycaster(origin,direction,0,REACH);
+    const target=targets.find(t=>t.kind==='glass' && ray.ray.intersectsBox(t.bounds));
+    const hit=target && ray.intersectObjects(target.meshes,false)[0];
+    const pane=hit && damage.preparePane({target,hit});
+    const shaders=[renderer.compileAsync(scene,camera),renderer.compileAsync(bar.scene,bar.cam)];
+    if(pane) {
+      shaders.push(renderer.compileAsync(pane.surface,camera,scene));
+      const diagnostic=new T.Mesh(pane.plate.skin.geometry,pane.plate.diagnostic);
+      shaders.push(renderer.compileAsync(diagnostic,camera,scene));
+    }
+    warmFracture();
+    // Initialize the small volumes while the GPU compiles. Break up the
+    // more expensive clipping into idle slices. A hit can take over at any
+    // point without waiting for this background work to finish.
+    const queue=[];
+    for(const t of targets) {
+      if(!t.item || t.kind==='ceramic') continue;
+      const work=prepareProp(t);
+      work.next();
+      work.next();
+      queue.push({t,work});
+    }
+    await Promise.all(shaders);
+    const schedule=window.requestIdleCallback?.bind(window) ?? (fn=>setTimeout(fn,16));
+    function advance(deadline) {
+      const allowance=Math.min(3,deadline?.timeRemaining() ?? 2);
+      const stop=performance.now()+allowance;
+      while(queue.length && performance.now()<stop) {
+        const {t,work}=queue[0];
+        if(t.item.state!=='display' || work.next().done) queue.shift();
+      }
+      if(queue.length) schedule(advance);
+    }
+    schedule(advance);
   }
 
   resize(title) {
@@ -127,9 +174,11 @@ export class Driveway {
   render(play,controls,elapsed,dt) {
     const {renderer,camera,bar,damage}=this;
     if(play) {
-      const unsettled=damage.active.size;
       damage.step(dt);
-      if(unsettled!==damage.active.size) renderer.shadowMap.needsUpdate=true;
+      if(damage.shadowDirty) {
+        renderer.shadowMap.needsUpdate=true;
+        damage.shadowDirty=false;
+      }
     }
     renderer.render(this.scene,camera);
     if(play) bar.draw(renderer,camera.aspect,Math.hypot(controls.vx,controls.vz),elapsed,dt);

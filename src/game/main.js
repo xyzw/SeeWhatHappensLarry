@@ -2,6 +2,7 @@ import { Job, LETTERS, QUOTA, cash } from './job.js';
 import { Driveway } from './driveway.js';
 import { WalkControls } from '../ui/walk.js';
 import { Foley } from './audio.js';
+import { cancelProp } from './props.js';
 
 const $=id=>document.getElementById(id);
 const job=new Job(),audio=new Foley();
@@ -73,8 +74,8 @@ function refreshAim() {
   } else hint.append(t.hits?'Hit again':'Smash');
 }
 
-function invalidate() {
-  world.renderer.shadowMap.needsUpdate=true;
+function invalidate(shadows=true) {
+  if(shadows) world.renderer.shadowMap.needsUpdate=true;
   world.refreshObstacles();
   updateMeters();
   refreshAim();
@@ -86,6 +87,7 @@ function take() {
     say('Repo tip','Aim at a valuable on the driveway and get within reach.',2);
     return;
   }
+  cancelProp(f.target);
   audio.sound('take');
   f.target.root.visible=false;
   invalidate();
@@ -116,7 +118,8 @@ function impact() {
   audio.sound(t.kind);
   flashUntil=job.seconds+.12;
   $('sight').classList.add('hit');
-  invalidate();
+  // Windows never cast shadows. Update a panel's shadow after it settles.
+  invalidate(t.item || (t.kind!=='glass' && t.kind!=='metal'));
   if(repeat) return;
   const lost=t.item?' · Lost '+cash(t.item.price):'';
   if(job.payment>old) {
@@ -315,12 +318,13 @@ function resize() {
   world.render(!$('hud').hidden,controls,elapsed,0);
 }
 
-function init() {
+async function init() {
   world=new Driveway(canvas,job);
   connect();
   window.addEventListener('resize',resize);
+  await world.prepare();
   resize();
-  $('start').disabled=false;
+  $('start').disabled=$('help').disabled=false;
   $('startText').textContent='Start job';
   try {
     if(sessionStorage.getItem('larry-muted')==='1') {
@@ -334,8 +338,8 @@ function init() {
   } catch {}
   requestAnimationFrame(frame);
 }
-try { init(); } catch(error) {
+init().catch(error=>{
   console.error(error);
   $('startText').textContent='Couldn’t load';
   document.querySelector('.hero p').textContent='Couldn’t start the 3D scene. Check WebGL 2 and reload the page.';
-}
+});

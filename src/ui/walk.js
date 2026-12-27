@@ -203,8 +203,12 @@ export class WalkControls {
 
   _walk(dx, dz) {
     const { width, depth, stands, centerZ = 0 } = this.layout, p = this.camera.position;
-    let x = clamp(p.x + dx, width / 2 - RADIUS);
-    let z = centerZ + clamp(p.z + dz - centerZ, depth / 2 - RADIUS);
+    // Clamp in world coordinates. Subtracting an offset and adding it
+    // back can round a free step and make the contact test below fire.
+    const desiredX = p.x + dx, desiredZ = p.z + dz;
+    const zLimit = depth / 2 - RADIUS;
+    let x = clamp(desiredX, width / 2 - RADIUS);
+    let z = Math.max(centerZ - zLimit, Math.min(centerZ + zLimit, desiredZ));
     for (const stand of stands) {
       const hx = (stand.hx ?? stand.half) + RADIUS;
       const hz = (stand.hz ?? stand.half) + RADIUS;
@@ -219,8 +223,8 @@ export class WalkControls {
       if (p.z <= stand.z - hz) z = Math.min(z, stand.z - hz);
       if (p.z >= stand.z + hz) z = Math.max(z, stand.z + hz);
     }
-    if (x !== p.x + dx) this.vx = 0;
-    if (z !== p.z + dz) this.vz = 0;
+    if (x !== desiredX) this.vx = 0;
+    if (z !== desiredZ) this.vz = 0;
     p.x = x;
     p.z = z;
   }

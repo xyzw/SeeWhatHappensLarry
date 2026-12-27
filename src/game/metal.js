@@ -31,13 +31,25 @@ const diagnostic=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide});
 const ramp=[0x203b88,0x2cc5dc,0xffe878,0xff562b].map(c=>new T.Color(c));
 const color=new T.Color();
 
+// Keep the same program before and after a dent. A neutral colour field
+// costs one attribute, but changing the shader at contact can stall a frame.
+export function preparePaint(object) {
+  const g=object.geometry;
+  if(!g.attributes.color) {
+    const rgb=new Float32Array(3*g.attributes.position.count).fill(1);
+    g.setAttribute('color',new T.BufferAttribute(rgb,3).setUsage(T.DynamicDrawUsage));
+  }
+  if(!object.material.vertexColors) {
+    object.material.vertexColors=true;
+    object.material.needsUpdate=true;
+  }
+}
+
 function finishFor(object) {
   let f=finishes.get(object);
   if(f) return f;
   const g=object.geometry,n=g.attributes.position.count;
-  g.setAttribute('color',new T.BufferAttribute(new Float32Array(3*n).fill(1),3));
-  object.material.vertexColors=true;
-  object.material.needsUpdate=true;
+  preparePaint(object);
   f={object,paint:object.material,mode:'material',stress:new Float32Array(n),plastic:new Float32Array(n)};
   finishes.set(object,f);
   return f;

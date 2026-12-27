@@ -50,7 +50,9 @@ python3 -m http.server 8091 --bind 127.0.0.1
 
 `src/game/job.js` tracks inventory, payouts and terminal states. `driveway.js` creates the level, tests line of sight and manages collision bounds. `main.js` connects input, the swing contact time, sound and the interface.
 
-The crowbar transfers momentum to a small patch of the struck surface. Frakture's adaptive finite element solver computes deformation and stress. The separation tensor determines where brittle meshes split. The game spreads this short solve over display frames with a shared 5.5 ms stepping budget. Setup, drawing and individual solver steps can take additional time.
+The crowbar transfers momentum to a small patch of the struck surface. Frakture's adaptive finite element solver computes deformation and stress. The separation tensor determines where brittle meshes split. The game spreads each solve over display frames. Hit setup and solver steps share a 5.5 ms budget per frame. A single step or setup can exceed that budget, and drawing takes additional time.
+
+During loading, the game compiles the damage shaders, warms up the solver and prepares the windshield mesh for the opening strike. It maps the smaller props to their simulation meshes during idle time. You can hit them while preparation is still underway.
 
 - All six windows and four light covers use curved tetrahedral shells anchored along their rims. The effective thickness is 14 mm. The vase has a separate ceramic shell anchored at its base. Striking the remaining material reactivates that component.
 - The six other possessions use coarser tetrahedral volumes with effective bulk properties. Their textured surfaces follow the deforming cells, including across newly opened cracks. Individual components and wood grain are simplified.

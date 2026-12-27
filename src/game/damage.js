@@ -43,6 +43,20 @@ export class Damage {
     scene.add(this.flares);
     this.sparks=[];
   }
+  // A staged pane stays detached. Only reuse its graded mesh when the
+  // blow lands at the prepared point. Hits elsewhere retain local refinement.
+  preparePane({target,hit}) {
+    if(target.shell || !['glass','lamp'].includes(target.kind)) return;
+    if(!target.preparedPane) target.preparedPane=new Shell(target,hit.point);
+    return target.preparedPane;
+  }
+  pane(target,hit) {
+    if(target.shell) return target.shell;
+    const prepared=target.preparedPane;
+    target.preparedPane=null;
+    return prepared && prepared.focus.distanceToSquared(hit.point)<.0004 ?
+      prepared : new Shell(target,hit.point);
+  }
   setView(mode) {
     this.mode=mode;
     this.china.setView(mode);
@@ -54,11 +68,12 @@ export class Damage {
     if(this.mode==='material' || !focus?.near) return;
     const {target,hit}=focus;
     if(target.shell || (target.kind!=='glass' && target.kind!=='lamp')) return;
-    target.shell=new Shell(target,hit.point);
+    target.shell=this.pane(target,hit);
     this.impacts.set(target,target.shell);
     target.shell.setView(this.mode);
   }
   hit(target,hit,dir) {
+    const start=performance.now();
     const {root,kind,item}=target;
     const normal=hit.face.normal.clone().applyNormalMatrix(new T.Matrix3().getNormalMatrix(hit.object.matrixWorld));
     if(normal.dot(dir)>0) normal.negate();
@@ -70,7 +85,7 @@ export class Damage {
       return;
     }
     if(kind==='glass' || kind==='lamp' || kind==='ceramic') {
-      impact=target.shell ?? (kind==='ceramic'?this.china:new Shell(target,hit.point));
+      impact=kind==='ceramic'?this.china:this.pane(target,hit);
       target.shell=impact;
       impact.strike(hit,normal);
     } else if(item) {
@@ -87,13 +102,18 @@ export class Damage {
     this.impacts.set(target,impact);
     this.active.delete(impact);
     this.active.add(impact);
-    setView(impact,this.mode);
+    if(impact instanceof Shell) {
+      if(impact.sim.viewMode!==this.mode) impact.setView(this.mode);
+    } else setView(impact,this.mode);
+    this.setupMs=(this.setupMs??0)+performance.now()-start;
     return impact;
   }
   step(dt) {
     // One shared allowance for all ongoing impacts, including debris.
     // Newest first so a window responds even while other shards settle.
-    const deadline=performance.now()+5.5;
+    // Include any uncached hit setup in this frame's allowance.
+    const deadline=performance.now()+5.5-(this.setupMs??0);
+    this.setupMs=0;
     const queue=Array.from(this.active).reverse();
     const elapsed=this.mode==='material'?dt:dt*.2;
     this.changed=false;
@@ -102,9 +122,11 @@ export class Damage {
       const left=deadline-performance.now();
       if(left<=0) break;
       const budget=Math.max(.25,left/(queue.length-i));
+      const wasSolving=impact.solving;
       const busy=impact.step(budget,elapsed);
       if(impact instanceof PropImpact && this.mode!=='material') inspectProp(impact,this.mode);
-      if(impact instanceof MetalImpact || impact instanceof Shell) this.changed=true;
+      if(impact instanceof MetalImpact || wasSolving) this.changed=true;
+      if(!busy && impact instanceof MetalImpact) this.shadowDirty=true;
       if(!busy) this.active.delete(impact);
     }
     let n=0;

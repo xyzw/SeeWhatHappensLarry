@@ -153,7 +153,8 @@ class Model {
       g.computeBoundingBox();
       bounds.union(g.boundingBox);
       const [roughness,metalness]=finishes[surface.finish||surface];
-      const m=new T.MeshStandardMaterial({roughness,metalness,vertexColors:true});
+      // Fracture exposes the back faces. Use that shader from the first draw.
+      const m=new T.MeshStandardMaterial({roughness,metalness,vertexColors:true,side:T.DoubleSide});
       if(surface.map) {
         m.map=surface.map;
         if(surface.glow) {

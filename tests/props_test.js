@@ -1,7 +1,7 @@
 import * as T from '../vendor/three/three.module.js';
 import { check, summary } from './harness.js';
 import { loot } from '../src/game/loot.js';
-import { PropImpact } from '../src/game/props.js';
+import { PropImpact, prepareProp, cancelProp } from '../src/game/props.js';
 
 for(const id of ['tv','stereo','camera','amp','guitar','trophy']) {
   const root=loot(id);
@@ -42,4 +42,64 @@ function pattern(x) {
 }
 const left=pattern(-.24),right=pattern(.24);
 check(left.some((c,i)=>c!==right[i]),'left and right impacts open different faces on the same television');
+
+// Hit the same spot with no preparation, with only the mesh prepared, with
+// a suspended clipping iterator, and with all clipped geometry ready.
+function preparedShot(limit) {
+  const phase=limit===Infinity?'full preparation':limit===0?'no preparation':limit===1?'mesh preparation':'partial clipping';
+  const root=loot('tv'),target={root,item:{id:'tv',state:'display'}};
+  const original=root.children.map(s=>({g:s.geometry,m:s.material,v:s.material.version,cast:s.castShadow}));
+  let disposals=0;
+  for(const {g} of original) g.addEventListener('dispose',()=>disposals++);
+  const task=limit ? prepareProp(target) : null;
+  let done=false;
+  for(let i=0;i<limit && !done;i++) done=task.next().done;
+  check(done===(limit===Infinity) && target.item.state==='display' && !disposals &&
+    root.children.every((s,i)=>s.geometry===original[i].g && s.castShadow===original[i].cast),
+    phase+' leaves the displayed object intact');
+
+  // Move the entire support after preparing. This transform is deliberately
+  // stale until the hit is converted from world space in the constructor.
+  const stand=new T.Group();
+  stand.add(root);
+  stand.position.set(1,.86,-3);
+  stand.rotation.y=.62;
+  const point=new T.Vector3(.21,.27,.25).applyQuaternion(stand.quaternion).add(stand.position);
+  const normal=new T.Vector3(0,0,1).applyQuaternion(stand.quaternion);
+  target.item.state='lost';
+  const effect=new PropImpact(target,{point},normal);
+  check(!effect.sim.steps && effect.sim.time===0 && effect.sim.world.groundY===-.86 &&
+    effect.sim.fragments.pedestalHalf===.386 && !!effect.ready===done && (!task || task.next().done),
+    'the first strike after '+phase+' owns the pending work and uses current world placement');
+  effect.step(0,1/60);
+  check(!disposals && root.children.every((s,i)=>s.geometry===original[i].g && s.geometry.attributes.normal),
+    'zero budget after '+phase+' leaves renderable geometry');
+  for(let i=0;i<16;i++) effect.step(Infinity,1/60);
+  check(disposals===original.length && root.children.every((s,i)=>
+    s.material===original[i].m && s.material.version===original[i].v),
+    'skin attachment replaces each buffer once with no material change after '+phase);
+  return effect;
+}
+const cold=preparedShot(0);
+const equal=(a,b)=>a.length===b.length && a.every((v,i)=>v===b[i]);
+for(const limit of [1,5,Infinity]) {
+  const shot=preparedShot(limit);
+  check(shot.stats.splits>0 && equal(shot.sim.world.faceCrack,cold.sim.world.faceCrack) &&
+    shot.skins.every((s,i)=>equal(s.geometry.attributes.position.array,
+      cold.skins[i].geometry.attributes.position.array)),
+    'idle preparation preserves the cold fracture pattern and textured motion');
+}
+const pickup={root:loot('camera'),item:{id:'camera',state:'display'}};
+const stale=prepareProp(pickup);
+stale.next();
+stale.next();
+pickup.item.state='bag';
+cancelProp(pickup);
+check(stale.next().done && prepareProp(pickup).next().done,'a pickup cancels both suspended and newly queued preparation');
+const priority={root:loot('amp'),item:{id:'amp',state:'display'}};
+const background=prepareProp(priority);
+background.next();
+background.next();
+for(const _ of prepareProp(priority)) { /* finish the aimed-at prop first */ }
+check(background.next().done,'an idle iterator stops when priority preparation finishes the same skin');
 summary('props_test');

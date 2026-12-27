@@ -138,5 +138,27 @@ check(strikes===1 && Math.abs(p.z-1.185)<1e-6,'a swing fires once and the long s
 down('KeyD');
 for(let i=0;i<28;i++) repo.update(.2);
 check(Math.abs(p.z+6.08)<1e-6 && Math.abs(p.x-7.78)<1e-6,'sliding past the fender reaches both off-center edges');
+// The driveway is offset from the origin. Translating to its centre and
+// back used to round a free step into an apparent collision and kill vz.
+function walkFrom(x,z,yaw,code,hz) {
+  repo.reset();
+  p.set(x,lot.spawn.y,z);
+  camera.rotation.y=yaw;
+  down(code);
+  for(let i=0;i<hz/2;i++) repo.update(1/hz);
+  return [p.x-x,p.z-z];
+}
+const distance=2.3*(.5-.07*(1-Math.exp(-.5/.07)));
+for(const hz of [30,60,120,240]) {
+  for(const z of [1.68,0,-.4,-1.7]) {
+    const runs=['KeyW','KeyS','KeyD','KeyA'].map(code=>walkFrom(4,z,0,code,hz));
+    check(runs.every(([dx,dz],i)=>Math.abs(Math.hypot(dx,dz)-distance)<1e-10 &&
+      (i<2?Math.abs(dx)<1e-12:Math.abs(dz)<1e-12) && [-dz,dz,dx,-dx][i]>0),
+      'equal free travel in all four directions at z='+z+' and '+hz+' Hz');
+  }
+  const [dx,dz]=walkFrom(2.52,.55,Math.PI/4,'KeyW',hz);
+  check(Math.abs(dx)<1e-12 && Math.abs(dz+distance/Math.SQRT2)<1e-10,
+    'the bumper cancels only the blocked component at '+hz+' Hz');
+}
 repo.dispose();
 summary('walk_test');
