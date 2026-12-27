@@ -82,15 +82,29 @@ function wireframe(w) {
 
 export class ChassisSkin {
   constructor(scene,targets,frame) {
-    this.frame=frame;
+    this.scene=scene;
+    this.targets=targets.filter(t=>t.kind==='metal' && !t.item);
     this.mode='material';
+    this.rebind(frame);
+  }
+
+  // The graphics use material coordinates on the current frame's boundary.
+  // Changing the rest mesh invalidates both those weights and the wire edges.
+  rebind(frame) {
+    if(this.wire) {
+      this.wire.removeFromParent();
+      this.wire.geometry.dispose();
+      this.wire.material.dispose();
+    }
+    this.frame=frame;
     this.delta=new Float32Array(3*frame.world.nNodes);
     this.wire=wireframe(frame.world);
-    scene.add(this.wire);
+    this.scene.add(this.wire);
     const project=boundary(frame.world);
-    this.panels=targets.filter(t=>t.kind==='metal' && !t.item).map(target=>({
+    this.panels=this.targets.map(target=>({
       target,bindings:target.root.children.map(object=>bind(object,project))
     }));
+    if(this.mode!=='material') this.setView(this.mode);
   }
 
   setView(mode) {

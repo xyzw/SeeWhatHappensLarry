@@ -3,6 +3,7 @@ import { car } from '../src/game/car.js';
 import { Chassis } from '../src/game/chassis.js';
 import { MetalImpact } from '../src/game/metal.js';
 import { Damage } from '../src/game/damage.js';
+import { DEFAULT_DETAIL, DETAILS } from '../src/game/detail.js';
 import { check, summary } from './harness.js';
 
 function coupe() {
@@ -26,9 +27,12 @@ const equal=(a,b)=>a.length===b.length && a.every((v,i)=>v===b[i]);
 // Traverse *faces*, not just coincident vertices. This catches gaps between
 // sections or incompatible tetrahedron diagonals across a common quad.
 const frame=new Chassis(),w=frame.world;
-const seen=new Set([0]);
-for(const t of seen) for(let j=4*t;j<4*t+4;j++) if(w.tetNbr[j]>=0) seen.add(w.tetNbr[j]);
-check(w.nTets>1500 && seen.size===w.nTets && w.nActiveTets===w.nTets,
+function connected(w) {
+  const seen=new Set([0]);
+  for(const t of seen) for(let j=4*t;j<4*t+4;j++) if(w.tetNbr[j]>=0) seen.add(w.tetNbr[j]);
+  return seen.size===w.nTets && w.nActiveTets===w.nTets;
+}
+check(w.nTets===1716 && connected(w),
   'floor, roof, pillars and body form a single connected FEM volume');
 const mounts=[];
 for(let i=0;i<w.nNodes;i++) if(w.clamped[i]) mounts.push(i);
@@ -36,7 +40,7 @@ check(mounts.length===4 && new Set(mounts.map(i=>[Math.sign(w.X[3*i]),Math.sign(
   'one fixed suspension mount per corner');
 
 function strike(frame,shot) {
-  return new MetalImpact(shot.target,shot.hit,shot.normal,frame);
+  return new MetalImpact(shot.target,shot.hit,shot.normal,frame,frame.detail);
 }
 function solve(frame,patches,dt) {
   for(let i=0;i<200;i++) {
@@ -44,6 +48,25 @@ function solve(frame,patches,dt) {
     if(!frame.step(Infinity,dt)) return;
   }
   throw Error('Chassis did not settle');
+}
+let previous=0;
+for(let detail=0;detail<DETAILS.length;detail++) {
+  const body=new Chassis(detail),grid=body.world;
+  const fixed=[];
+  for(let i=0;i<grid.nNodes;i++) if(grid.clamped[i]) fixed.push(grid.X.slice(3*i,3*i+3));
+  check(grid.nTets>previous && connected(grid) && fixed.length===4 &&
+    mounts.every(i=>fixed.some(p=>equal(p,w.X.subarray(3*i,3*i+3)))) &&
+    Math.abs(grid.bodies[0].mass/w.bodies[0].mass-1)<.005,
+    DETAILS[detail].name+' refines the connected chassis with unchanged mounts and mass within 0.5%');
+  previous=grid.nTets;
+  if(detail===DEFAULT_DETAIL) {
+    check(equal(grid.X,w.X) && equal(grid.tet,w.tet),'the default chassis matches the middle slider position');
+    continue;
+  }
+  solve(body,[strike(body,hood(coupe().parts))],1/60);
+  check(body.stats.peakPlastic>0 && grid.x.every(Number.isFinite) && grid.v.every(v=>v===0) &&
+    body.stress.some((s,i)=>grid.X[3*i]<-1 && s>100),
+    DETAILS[detail].name+' carries the hood strike through the frame and settles');
 }
 const shot=hood(coupe().parts),first=strike(frame,shot);
 const ball=first.world.balls[0],initialMomentum=ball.mass*ball.vel[2];

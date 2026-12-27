@@ -15,9 +15,9 @@ const construction={
   amp:['ceramic',10,.002], tv:['glass',15,.0013],
 };
 
-function assembly(root,id,detail) {
+function assembly(skins,id,detail) {
   const bounds=new T.Box3(),tmp=new T.Box3();
-  for(const {geometry} of root.children) {
+  for(const {geometry} of skins) {
     bounds.union(geometry.boundingBox ?? tmp.setFromBufferAttribute(geometry.attributes.position));
   }
   const {x:width,y:height,z:depth}=bounds.getSize(new T.Vector3());
@@ -159,7 +159,11 @@ const pending=new WeakMap();
 function planFor(target,detail) {
   const plan=pending.get(target);
   if(plan?.detail===detail) return plan;
-  return {detail,...assembly(target.root,target.item.id,detail),skins:target.root.children.slice()};
+  // A diagnostic overlay is a sibling of the painted meshes. Never clip
+  // it into the cabinet, and reuse its render buffers across detail changes.
+  const skins=plan?.skins ?? target.root.children.filter(o=>o.isMesh);
+  return {target,detail,skins,overlay:plan?.overlay,plate:plan?.plate,
+    ...assembly(skins,target.item.id,detail)};
 }
 
 function initialize(plan) {
@@ -168,8 +172,18 @@ function initialize(plan) {
   plan.sim=new LaneSim({mesh,material,clamp:()=>false,
     wall:{layers:mesh.layers},fracture:{sideWeight:2.5,cutFloor:.2},
     fragments:debris});
+  plan.stats={tets:mesh.nTets,steps:0,splits:0,pieces:1};
   plan.cells=prisms(mesh);
   plan.binding=bind(skins,plan.cells,mesh.X[5]-mesh.X[2]);
+}
+
+// The mesh is ready after the first preparation slice. Aiming at it can
+// initialize its solver immediately, leaving texture clipping to idle time.
+export function previewProp(target) {
+  const plan=pending.get(target);
+  if(!plan || (target.item.state && target.item.state!=='display')) return null;
+  initialize(plan);
+  return plan;
 }
 
 export function* prepareProp(target,detail=DEFAULT_DETAIL) {
@@ -192,19 +206,29 @@ export function* prepareProp(target,detail=DEFAULT_DETAIL) {
 }
 
 export function cancelProp(target) {
+  const plan=pending.get(target);
   pending.delete(target);
+  if(!plan?.overlay) return;
+  plan.overlay.removeFromParent();
+  for(const skin of plan.skins) skin.visible=true;
+  const {skin,rim,edge,mesh,diagnostic,finishes}=plan.plate;
+  for(const g of [skin.geometry,rim.geometry,edge.geometry]) g.dispose();
+  for(const m of [mesh.material,edge.material,diagnostic,...finishes]) m.dispose();
 }
 
 export class PropImpact {
   constructor(target,hit,normal,detail=DEFAULT_DETAIL) {
     const {root}=target;
+    this.detail=detail;
     this.target=target;
     const plan=planFor(target,detail);
     pending.delete(target);
     initialize(plan);
-    const {sim,mesh,radius,skins,cells,binding,bound}=plan;
+    const {sim,radius,skins,cells,binding,bound}=plan;
     this.sim=sim;
     this.skins=skins;
+    this.overlay=plan.overlay;
+    this.plate=plan.plate;
     this.cells=cells;
     this.binding=binding;
     this.ready=bound;
@@ -217,7 +241,7 @@ export class PropImpact {
     sim.world.groundY=-elevation;
     if(elevation>0) sim.fragments.pedestalHalf=.386;
     strikeNodes(sim,point,direction,radius);
-    this.stats={tets:mesh.nTets,steps:0,splits:0,pieces:1};
+    this.stats=plan.stats;
     for(const skin of this.skins) skin.castShadow=false;
   }
   step(budgetMs,dt) {

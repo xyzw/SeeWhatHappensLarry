@@ -5,7 +5,7 @@ import { MetalImpact, preparePanel } from './metal.js';
 import { DEFAULT_DETAIL } from './detail.js';
 import { Chassis } from './chassis.js';
 import { ChassisSkin } from './chassisSkin.js';
-import { PropImpact } from './props.js';
+import { PropImpact, previewProp } from './props.js';
 
 const V=T.Vector3, noise=mulberry32(819);
 const jitter=()=>noise()*2-1;
@@ -38,9 +38,9 @@ function setView(impact,mode) {
 export class Damage {
   constructor(scene,carParts,detail=DEFAULT_DETAIL) {
     this.detail=detail;
-    preparePanel(detail);
+    this.panelTets=preparePanel(detail).mesh.nTets;
     this.china=new Shell(null,null,detail);
-    this.chassis=new Chassis();
+    this.chassis=new Chassis(detail);
     this.bodywork=new ChassisSkin(scene,carParts,this.chassis);
     this.active=new Set();
     this.impacts=new Map();
@@ -51,9 +51,16 @@ export class Damage {
     this.sparks=[];
   }
   setDetail(detail,targets) {
+    this.clearPreview();
     this.detail=detail;
     this.changed=true;
-    preparePanel(detail);
+    this.panelTets=preparePanel(detail).mesh.nTets;
+    // Once a metal strike is queued, its reactions and plastic history
+    // belong to this frame. Subsequent local dent patches can still change.
+    if(!this.frameLoaded && detail!==this.chassis.detail) {
+      this.chassis=new Chassis(detail);
+      this.bodywork.rebind(this.chassis);
+    }
     for(const t of targets) {
       if(t.kind==='ceramic' && t.item?.state==='display') {
         this.china.remesh(detail);
@@ -62,6 +69,9 @@ export class Damage {
         (t.shell ?? t.preparedPane)?.remesh(detail);
       }
     }
+  }
+  get frameLoaded() {
+    return this.chassis.world.stepCount>0 || this.chassis.supports.size>0;
   }
   // A staged pane stays detached. Only reuse its graded mesh when the
   // blow lands at the prepared point. Hits elsewhere retain local refinement.
@@ -78,22 +88,51 @@ export class Damage {
       prepared : new Shell(target,hit.point,this.detail);
   }
   setView(mode) {
+    this.clearPreview();
     this.mode=mode;
     this.china.setView(mode);
     this.bodywork.setView(mode);
     for(const impact of this.impacts.values()) if(impact!==this.china && !(impact instanceof MetalImpact)) setView(impact,mode);
   }
+  clearPreview() {
+    if(this.propPreview) inspectProp(this.propPreview,'material');
+    this.propPreview=null;
+    this.aiming=null;
+  }
   // Prepare the actual curved mesh under the sight when inspecting intact
   // glass. The first impact reuses these nodes and starts from zero stress.
   inspect(focus) {
-    if(this.mode==='material' || !focus?.near) return;
+    if(this.mode==='material' || !focus?.near) {
+      this.clearPreview();
+      return;
+    }
     const {target,hit}=focus;
-    if(target.shell || (target.kind!=='glass' && target.kind!=='lamp')) return;
-    target.shell=this.pane(target,hit);
-    this.impacts.set(target,target.shell);
-    target.shell.setView(this.mode);
+    if((this.propPreview && this.propPreview.target!==target) ||
+        (this.aiming && this.aiming.shell!==target.shell)) this.clearPreview();
+    if(target.item && target.kind!=='ceramic' && target.item.state==='display') {
+      if(!this.propPreview) {
+        this.propPreview=previewProp(target);
+        if(this.propPreview) inspectProp(this.propPreview,this.mode);
+      }
+      return;
+    }
+    if(target.kind!=='glass' && target.kind!=='lamp') return;
+    if(!target.shell) {
+      target.shell=this.pane(target,hit);
+      this.impacts.set(target,target.shell);
+      target.shell.setView(this.mode);
+    }
+    // Recenter the adaptive mesh when the player settles on a new spot.
+    // Avoid rebuilding at camera frame rate during a pan.
+    const shell=target.shell;
+    if(target.root.userData.focusRadius && !shell.solving && !shell.stats.steps &&
+        shell.focus.distanceToSquared(hit.point)>.0004) {
+      if(!this.aiming || this.aiming.point.distanceToSquared(hit.point)>.0001)
+        this.aiming={shell,point:hit.point,delay:.12};
+    } else this.aiming=null;
   }
   hit(target,hit,dir) {
+    this.clearPreview();
     const start=performance.now();
     const {root,kind,item}=target;
     const normal=hit.face.normal.clone().applyNormalMatrix(new T.Matrix3().getNormalMatrix(hit.object.matrixWorld));
@@ -131,6 +170,13 @@ export class Damage {
     return impact;
   }
   step(dt) {
+    if(this.aiming && dt>0 && (this.aiming.delay-=dt)<=0) {
+      const {shell,point}=this.aiming;
+      this.aiming=null;
+      const start=performance.now();
+      shell.remesh(this.detail,point);
+      this.setupMs=(this.setupMs??0)+performance.now()-start;
+    }
     // One shared allowance for all ongoing impacts, including debris.
     // Newest first so a window responds even while other shards settle.
     // Include any uncached hit setup in this frame's allowance.

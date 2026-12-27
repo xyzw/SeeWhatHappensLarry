@@ -124,6 +124,7 @@ function bind(object,point,basis,mesh) {
 
 export class MetalImpact {
   constructor(target,hit,normal,chassis,detail=DEFAULT_DETAIL) {
+    this.detail=detail;
     const patch=preparePanel(detail),{mesh}=patch;
     this.world=patch.ready;
     patch.ready=null;

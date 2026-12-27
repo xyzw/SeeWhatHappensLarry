@@ -28,6 +28,16 @@ button svg,.address svg{width:21px;height:21px;fill:none;stroke:currentColor;str
 #meshDetail::-webkit-slider-thumb{appearance:none;width:17px;height:17px;border-radius:50%;background:var(--gold);box-shadow:0 1px 5px #12081799}
 #meshDetail::-moz-range-thumb{width:17px;height:17px;border-radius:50%;background:var(--gold);border:none;box-shadow:0 1px 5px #12081799}
 #meshDetail:disabled{opacity:.6;cursor:wait}
+#meshSettings #meshControl{flex-wrap:wrap;row-gap:2px}
+#meshPreview{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-basis:100%;pointer-events:none;padding:7px 0}
+#meshPlot{width:50%;min-width:0;flex-shrink:1}
+#meshPreview>div{flex:1 0 auto;font-size:13px;line-height:1.7}
+#meshPreview strong{display:block;font:700 12px ui-monospace,monospace;letter-spacing:.065em;text-transform:uppercase;color:var(--gold);margin-bottom:4px}
+#meshPreview>div div{display:flex;justify-content:space-between;gap:10px}
+#meshPreview b{color:var(--mint);font-family:ui-monospace,monospace}
+#meshSettings #meshLocked{color:var(--gold)}
+#title #meshPreview{display:none;position:absolute;top:calc(100% + 9px);right:0;width:100%;padding:10px 14px;background:#1b1228f5;border:1px solid #ffeed845;border-radius:8px}
+#title #meshControl:is(:hover,:focus-within) #meshPreview{display:flex}
 #inventory{border-radius:25px;width:auto;padding:0 14px}
 #offer{font-size:16px;color:var(--mint)}
 .hero{position:absolute;left:5vw;top:51%;width:min(38vw,62vh);transform:translateY(-50%)}
@@ -130,6 +140,8 @@ kbd:first-child,#inventory kbd{margin-left:0}
 }
 @media (max-width:660px) and (orientation:portrait){
   #title #meshControl{top:auto;right:50%;transform:translateX(50%);bottom:max(14px,3vh);height:42px;width:min(90%,335px)}
+  #title #meshPreview{top:auto;bottom:calc(100% + 9px)}
+  #title #meshControl:not(:active,:has(:focus-visible)) #meshPreview{display:none}
   .hero{padding-bottom:max(78px,10.5vh)}
   .hero p{margin-bottom:2vh}
 }

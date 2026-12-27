@@ -76,6 +76,14 @@
     <label for="meshDetail"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#meshIcon"/></svg>Mesh detail</label>
     <input type="range" id="meshDetail" min="0" max="4" step="1" value="2" disabled aria-describedby="meshHelp">
     <output id="meshLevel" for="meshDetail">High</output>
+    <div id="meshPreview" hidden>
+      <canvas id="meshPlot" width="480" height="288" aria-label="Windshield triangulation for the opening shot"></canvas>
+      <div>
+        <strong>New job · tets</strong>
+        <div>Windshield <b id="glassCount"></b></div>
+        <div>Chassis <b id="frameCount"></b></div>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -110,7 +118,8 @@
     <h2 id="heading"></h2>
     <p id="description"></p>
     <div id="meshSettings" hidden>
-      <p id="meshHelp">Finer meshes take more time to simulate. Changes apply to intact objects and new dents. Existing damage stays in place.</p>
+      <p id="meshHelp">Use FEM view (F) to inspect the mesh. Higher detail can slow impacts.</p>
+      <p id="meshLocked" hidden>Damaged objects keep their mesh. Restart the job to rebuild them at the selected detail.</p>
     </div>
     <details id="instructions" hidden>
       <summary>Controls</summary>

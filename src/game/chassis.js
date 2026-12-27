@@ -1,6 +1,7 @@
 import { World } from '../sim/world.js';
 import { getMaterial } from '../sim/materials.js';
 import { frameMesh } from './frameMesh.js';
+import { DEFAULT_DETAIL } from './detail.js';
 
 // Homogenised sections stand in for the much thinner steel stampings,
 // reinforcements and empty space between them. No gravity preload: X is
@@ -72,8 +73,9 @@ class Support {
 }
 
 export class Chassis {
-  constructor() {
-    const {mesh,clamp}=frameMesh();
+  constructor(detail=DEFAULT_DETAIL) {
+    this.detail=detail;
+    const {mesh,clamp}=frameMesh(detail);
     const w=this.world=new World({gravity:0,groundY:-1,fractureEnabled:false});
     w.addBody({mesh,clamp,material:section,name:'Chassis'});
     w.finalize();

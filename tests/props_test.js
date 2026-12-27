@@ -1,7 +1,8 @@
 import * as T from '../vendor/three/three.module.js';
 import { check, summary } from './harness.js';
 import { loot } from '../src/game/loot.js';
-import { PropImpact, prepareProp, cancelProp } from '../src/game/props.js';
+import { PropImpact, prepareProp, previewProp, cancelProp } from '../src/game/props.js';
+import { inspectProp } from '../src/game/shell.js';
 import { DEFAULT_DETAIL, DETAILS } from '../src/game/detail.js';
 
 function aimProp(id) {
@@ -114,11 +115,18 @@ for(const limit of [1,5,Infinity]) {
     'idle preparation preserves the cold fracture pattern and textured motion');
 }
 const pickup={root:loot('camera'),item:{id:'camera',state:'display'}};
+check(!previewProp(pickup),'an unprepared valuable has no diagnostic overlay');
 const stale=prepareProp(pickup);
 stale.next();
 stale.next();
+const preview=previewProp(pickup);
+inspectProp(preview,'stress');
+let released=false;
+preview.plate.skin.geometry.addEventListener('dispose',()=>released=true);
 pickup.item.state='bag';
 cancelProp(pickup);
+check(released && !previewProp(pickup) && !preview.overlay.parent && preview.skins.every(s=>s.visible),
+  'a pickup releases its preview and restores the original finish');
 check(stale.next().done && prepareProp(pickup).next().done,'a pickup cancels both suspended and newly queued preparation');
 const priority={root:loot('amp'),item:{id:'amp',state:'display'}};
 const background=prepareProp(priority);
@@ -136,4 +144,37 @@ check(old.next().done,'a detail change retires the previous prop preparation');
 const refreshed=new PropImpact(cabinet,hit,normal,1);
 check(!refreshed.ready && refreshed.stats.tets<cold.stats.tets,
   'a hit before idle preparation restarts discards stale clipped geometry');
+
+const [amp,contact,faceNormal]=aimProp('amp');
+const original=amp.root.children.map(s=>s.geometry);
+const coarse=prepareProp(amp,0);
+coarse.next();
+const low=previewProp(amp);
+inspectProp(low,'stress');
+const eye=new T.Vector3(-1.4,1.55,-3);
+const ray=new T.Raycaster(eye,contact.point.clone().sub(eye).normalize());
+amp.root.updateMatrixWorld(true);
+const strikes=ray.intersectObject(amp.root,true);
+check(low.target===amp && low.stats.tets===low.sim.world.nTets && low.plate.mesh.visible &&
+  strikes[0].object===contact.object && strikes.every(h=>low.skins.includes(h.object)),
+  'stress preview shows the prepared volume and leaves raycasts on the original skin');
+inspectProp(low,'fragments');
+check(low.plate.mode==='fragments' && !low.plate.mesh.visible && !low.sim.steps &&
+  amp.root.children.length===original.length+1,'cycling diagnostics keeps a single unloaded mesh');
+inspectProp(low,'material');
+for(const _ of prepareProp(amp,4)) { /* rebuild using only the original painted surfaces */ }
+const high=previewProp(amp);
+inspectProp(high,'stress');
+check(high.stats.tets>low.stats.tets && high.plate===low.plate && high.bound.length===original.length &&
+  high.skins.every((s,i)=>s.geometry===original[i]),'refining reuses the preview and leaves the displayed geometry untouched');
+inspectProp(high,'material');
+const struck=new PropImpact(amp,contact,faceNormal,4);
+inspectProp(struck,'stress');
+struck.step(Infinity,1/60);
+inspectProp(struck,'stress');
+check(!previewProp(amp) && struck.sim===high.sim && struck.plate===high.plate && struck.stats.steps>0 &&
+  amp.root.children.length===original.length+1,'the strike inherits the displayed solver and diagnostic buffers');
+inspectProp(struck,'material');
+check(amp.root.children.length===original.length && struck.skins.every(s=>s.visible),
+  'material view restores the deformed skin without extra scene objects');
 summary('props_test');

@@ -21,7 +21,7 @@ export function glassMesh(target,point,detail=DEFAULT_DETAIL) {
   const area=height*(bottom+top)*.5;
   const lamp=target.kind==='lamp';
   const baseSpacing=Math.sqrt(area/(lamp?50:105));
-  const spacing=baseSpacing*DETAILS[detail].spacing;
+  const spacing=baseSpacing*(lamp ? DETAILS[detail].spacing : DETAILS[detail].glass);
   // Refine the strike and grade back to the coarse mesh outside it. Keep
   // the crowbar contact radius tied to the original pane spacing.
   const impact=new Vector3().subVectors(point,origin);
@@ -65,7 +65,8 @@ export function glassMesh(target,point,detail=DEFAULT_DETAIL) {
     const x=points[i], y=points[i+1];
     if(clearance(x,y)>=.48*h*scale(x,y)) fixed.push(x,y);
   }
-  const triangles=delaunay(Float64Array.from(fixed));
+  const pts=Float64Array.from(fixed);
+  const triangles=delaunay(pts);
   const X=new Float64Array(fixed.length*3);
   const thickness=.014;
   for(let i=0;i<fixed.length;i+=2) {
@@ -83,5 +84,5 @@ export function glassMesh(target,point,detail=DEFAULT_DETAIL) {
   // Boundary columns precede the interior samples. Clamp both faces to
   // the frame, leaving the interior free to bend and tear on impact.
   const clamp=(x,y,z,node)=>node<2*rim;
-  return {mesh,clamp,spacing:baseSpacing};
+  return {mesh,clamp,spacing:baseSpacing,tri2d:{pts,tris:triangles}};
 }

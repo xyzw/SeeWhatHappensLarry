@@ -12,6 +12,7 @@ import { Driveway } from '../src/game/driveway.js';
 import { Job } from '../src/game/job.js';
 import { WalkControls } from '../src/ui/walk.js';
 import { DEFAULT_DETAIL, DETAILS } from '../src/game/detail.js';
+import { previewMesh } from '../src/game/meshPreview.js';
 
 const log=document.querySelector('pre');
 const canvas=document.querySelector('canvas');
@@ -64,9 +65,30 @@ try {
   check(pane===ready,'Opening view reuses the prepared windshield');
   check(pane.plate.mesh.visible && !pane.sim.realtime && pane.stats.steps===0,'Stress view exposes the live, unloaded FEM mesh');
   const compactVase=damage.china.stats.tets;
+  const lowWire=damage.bodywork.wire;
+  const compactPane=pane.plate.mesh.geometry.index.count;
+  const compactFrame=damage.chassis.stats.tets;
   yard.setDetail(DETAILS.length-1);
   check(pane.stats.tets>defaultCount && pane.plate.mesh.visible && pane.sim.viewMode==='stress' &&
     damage.china.stats.tets>compactVase && !damage.active.size,'Changing detail refines intact glass and the vase in stress view');
+  const highWire=damage.bodywork.wire;
+  check(!lowWire.parent && highWire.visible && highWire.parent===yard.scene &&
+    highWire.geometry.index.count>lowWire.geometry.index.count &&
+    highWire.geometry.attributes.position.count===damage.chassis.world.nNodes &&
+    damage.chassis.stats.tets>2*compactFrame && pane.plate.mesh.geometry.index.count>3*compactPane,
+    'Max increases the rendered edge count and replaces the old chassis wireframe');
+  const sample=previewMesh(document.createElement('canvas'),yard.opening,DETAILS.length-1);
+  check(sample.glass===pane.stats.tets && sample.frame===damage.chassis.stats.tets,
+    'Menu preview counts agree with both live FEM meshes');
+  const opening=yard.focus;
+  const otherPoint=opening.hit.point.clone().fromArray(opening.target.root.userData.glassSurface(.2,.52));
+  damage.inspect({...opening,hit:{point:otherPoint}});
+  damage.step(.06);
+  check(pane.focus.equals(opening.hit.point),'Panning across the windshield does not rebuild it immediately');
+  damage.step(.07);
+  check(pane.focus.equals(otherPoint) && !pane.stats.steps,'The dense area follows the sight when it settles');
+  damage.inspect(opening);
+  damage.step(.13);
   yard.setDetail(DEFAULT_DETAIL);
   check(pane.stats.tets===defaultCount,'Returning to the default restores the original windshield resolution');
   hit(yard.aim());
@@ -97,6 +119,16 @@ try {
   yard.render(true,controls,Infinity,0);
   check(damage.bodywork.wire.visible && frame.stats.tets===dent.stats.chassisTets,
     'Stress view displays the same chassis that drives the painted panels');
+  const stereo=aim(-3.28,-3,-3.28,1.06,-4.42);
+  damage.inspect(stereo);
+  const preview=damage.propPreview;
+  check(preview?.plate.mesh.visible && preview.target===stereo.target && !preview.stats.steps,
+    'The aimed valuable shows its actual mesh before a strike');
+  yard.setDetail(DEFAULT_DETAIL);
+  damage.inspect(stereo);
+  check(damage.propPreview.stats.tets>preview.stats.tets && damage.propPreview.plate.mesh.visible &&
+    damage.chassis===frame && frame.world.stepCount>0,'Intact items can refine after a dent without losing chassis history');
+  yard.setDetail(1);
   damage.setView('material');
   const glass=hit(aim(0,1.9,-.1,1,.76));
   check(glass.detail===1,'The next intact pane uses the selected mesh level');

@@ -49,7 +49,7 @@ export class Shell {
       this.original=target.meshes ?? this.root.children.slice();
     } else this.root.add(surface);
     const plate=this.plate=new Plate(surface,material);
-    plate.mesh.material.opacity=.25;
+    plate.mesh.material.opacity=.52;
     plate.mesh.material.depthWrite=false;
     if(!vase) {
       plate.skin.castShadow=plate.rim.castShadow=false;
@@ -149,7 +149,9 @@ export function inspectProp(impact,mode) {
   sim.viewMode=mode;
   if(!impact.overlay && mode!=='material') {
     const group=impact.overlay=new T.Group();
-    target.root.add(group);
+    // Picking always uses the original detailed skin, including on a
+    // recursive raycast against the entire model.
+    group.raycast=()=>false;
     impact.plate=new Plate(group,sim.cfg.material);
     impact.plate.skin.castShadow=impact.plate.rim.castShadow=false;
   }
@@ -157,5 +159,8 @@ export function inspectProp(impact,mode) {
   const diagnostic=mode!=='material';
   for(const skin of skins) skin.visible=!diagnostic;
   impact.overlay.visible=diagnostic;
-  if(diagnostic) display(sim,impact.plate);
+  if(diagnostic) {
+    if(!impact.overlay.parent) target.root.add(impact.overlay);
+    display(sim,impact.plate);
+  } else impact.overlay.removeFromParent();
 }

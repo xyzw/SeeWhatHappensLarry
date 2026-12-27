@@ -4,6 +4,7 @@ import { WalkControls } from '../ui/walk.js';
 import { Foley } from './audio.js';
 import { cancelProp } from './props.js';
 import { DEFAULT_DETAIL, DETAILS } from './detail.js';
+import { previewMesh } from './meshPreview.js';
 
 const $=id=>document.getElementById(id);
 const job=new Job(),audio=new Foley();
@@ -17,6 +18,12 @@ function showDetail() {
   $('meshLevel').value=DETAILS[detail].name;
   slider.setAttribute('aria-valuetext',DETAILS[detail].name);
   slider.style.setProperty('--fill',100*detail/slider.max+'%');
+  if(world?.opening) {
+    const {glass,frame}=previewMesh($('meshPlot'),world.opening,detail);
+    $('glassCount').textContent=glass.toLocaleString('en-US');
+    $('frameCount').textContent=frame.toLocaleString('en-US');
+    $('meshPreview').hidden=false;
+  }
 }
 
 function applyDetail() {
@@ -36,6 +43,8 @@ function screen(name) {
   $('title').inert=!intro;
   const settings=mode==='help' || mode==='pause';
   $('meshSettings').hidden=!settings;
+  $('meshLocked').hidden=!world.damage.frameLoaded &&
+    !Array.from(world.damage.impacts.values()).some(impact=>impact.solving || impact.stats.steps);
   $(settings?'meshSettings':'title').prepend($('meshControl'));
   if(!playing) controls.release();
 }
@@ -253,28 +262,33 @@ function inspect() {
   else say('Material view','Normal speed restored.',1.5);
 }
 function updatePhysics() {
-  const {mode:view}=world.damage;
+  const {mode:view,chassis:frame,propPreview,panelTets}=world.damage;
   const target=world.focus?.near && world.focus.target;
-  const preview=target?.shell;
-  const frame=world.damage.chassis;
+  const preview=target?.shell ?? (target?.kind==='ceramic'?world.damage.china:propPreview);
   const metal=target?.kind==='metal' && !target.item;
   let last=world.damage.last;
   if(view!=='material') {
-    if(preview && !preview.stats.steps) last=preview;
-    else if(metal && !last?.support) last=frame;
+    if(preview) last=preview;
+    else if(metal && (last?.target!==target || last.detail!==world.damage.detail)) last=frame;
+    else if(target?.kind==='tire') last=null;
   }
   $('fem').hidden=!last || (view==='material' && job.seconds>showUntil);
   if($('fem').hidden) return;
   const {tets,splits,pieces,peakPlastic,chassisTets=0}=last.stats;
-  const part=last===frame?'Chassis':last.target.name+(chassisTets?' + chassis':'');
-  const text=(tets+chassisTets).toLocaleString('en-US')+' tets · '+(peakPlastic!==undefined ?
+  const part=(last.target??target).name+(last===frame || chassisTets?' + chassis':'');
+  const text=last===frame ? 'Panel '+panelTets.toLocaleString('en-US')+' · Frame '+tets.toLocaleString('en-US')+' tets' :
+    (tets+chassisTets).toLocaleString('en-US')+' tets · '+(peakPlastic!==undefined ?
     (peakPlastic*100).toFixed(1)+(chassisTets?'% panel strain':'% plastic strain') :
     splits+(splits===1?' split · ':' splits · ')+pieces+(pieces===1?' piece':' pieces'));
   const frameInfo=$('frameInfo');
-  frameInfo.hidden=!chassisTets;
+  const frozen=last.detail!==undefined && last.detail!==world.damage.detail;
+  frameInfo.hidden=!chassisTets && !frozen;
   if(chassisTets) {
     const detail=view==='fragments'?'Frame strain · '+(frame.stats.peakPlastic*100).toFixed(2)+'%':
       'Frame peak · '+(frame.stats.peakStress/1000).toFixed(1)+' kPa';
+    if(frameInfo.textContent!==detail) frameInfo.textContent=detail;
+  } else if(frozen) {
+    const detail=(last===frame?'Chassis':'Damaged mesh')+' · '+DETAILS[last.detail].name;
     if(frameInfo.textContent!==detail) frameInfo.textContent=detail;
   }
   if($('part').textContent!==part) $('part').textContent=part;
@@ -365,11 +379,11 @@ async function init() {
   } catch {}
   slider.max=DETAILS.length-1;
   slider.value=detail;
-  showDetail();
   world=new Driveway(canvas,job,detail);
   connect();
   window.addEventListener('resize',resize);
   await world.prepare();
+  showDetail();
   resize();
   $('start').disabled=$('help').disabled=slider.disabled=false;
   $('startText').textContent='Start job';

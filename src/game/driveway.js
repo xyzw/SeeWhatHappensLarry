@@ -94,6 +94,7 @@ export class Driveway {
     const ray=new T.Raycaster(origin,direction,0,REACH);
     const target=targets.find(t=>t.kind==='glass' && ray.ray.intersectsBox(t.bounds));
     const hit=target && ray.intersectObjects(target.meshes,false)[0];
+    if(hit) this.opening={target,point:hit.point.clone()};
     const pane=hit && damage.preparePane({target,hit});
     const shaders=[renderer.compileAsync(scene,camera),renderer.compileAsync(bar.scene,bar.cam)];
     if(pane) {

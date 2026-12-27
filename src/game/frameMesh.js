@@ -1,4 +1,6 @@
-// A coarse, hollow body in the same metre coordinates as car.js. Stations
+import { DEFAULT_DETAIL } from './detail.js';
+
+// A hollow body in the same metre coordinates as car.js. Stations
 // include wheel wells, the feet of all six pillars and the two cowl edges.
 const stations=[-2.19,-2,-1.81,-1.64,-1.38,-1.11,-.97,-.88,-.72,-.325,
   .10,.455,.68,.96,1.105,1.365,1.625,1.77,2,2.20];
@@ -14,8 +16,8 @@ const smooth=(a,b,x)=>{
   return t*t*(3-2*t);
 };
 
-function point(i,j,k) {
-  const x=stations[i], side=(k-3)/3, outer=Math.abs(side)===1;
+function point(i,j,side) {
+  const x=stations[i], outer=Math.abs(side)===1;
   const lift=hump(x,1.365)+.77*hump(x,-1.38);
   const width=.895+.057*lift-.046*smooth(1.8,2.24,Math.abs(x));
   const z=side*(outer ? width-.04*Math.max(0,1-j/3) : mix(.96,1.08,Math.min(j,4)/4));
@@ -35,13 +37,23 @@ function point(i,j,k) {
   return [end+bar,y,z];
 }
 
-export function frameMesh() {
+export function frameMesh(detail=DEFAULT_DETAIL) {
+  // Keep both outer strips and the inboard suspension lines fixed. Vary
+  // the transverse spans between them, then halve long bays on finer grids.
+  const inner=[2,3,4,6,8][detail], strips=inner+2;
+  const maxBay=detail===4 ? .24 : detail===3 ? .35 : Infinity;
   const positions=[], tets=[], ids=new Map();
   function node(i,j,k) {
-    const key=(i*8+j)*7+k;
+    // Half stations share the eight height rows with the original stations.
+    const key=(i*16+j)*(strips+1)+k;
     if(!ids.has(key)) {
       ids.set(key,positions.length/3);
-      positions.push(...point(i,j,k));
+      const side=k===0 ? -1 : k===strips ? 1 : (4*(k-1)/inner-2)/3;
+      if(Number.isInteger(i)) positions.push(...point(i,j,side));
+      else {
+        const a=point(i-.5,j,side), b=point(i+.5,j,side);
+        for(let c=0;c<3;c++) positions.push((a[c]+b[c])*.5);
+      }
     }
     return ids.get(key);
   }
@@ -49,12 +61,19 @@ export function frameMesh() {
   // makes the two triangles on any shared face identical in both cells.
   const ring=[1,3,2,6,4,5,1];
   function brick(i,j,k,next=i+1) {
+    // Split the entire cross section together so neighbouring faces
+    // match. The roof skips stations where the rear pillars converge.
+    if(next===i+1 && stations[next]-stations[i]>maxBay) {
+      brick(i,j,k,i+.5);
+      brick(i+.5,j,k,next);
+      return;
+    }
     const v=[];
     for(let q=0;q<8;q++) v.push(node((q&1) ? next : i,j+((q>>1)&1),k+(q>>2)));
     for(let q=0;q<6;q++) tets.push(v[0],v[ring[q]],v[ring[q+1]],v[7]);
   }
-  for(let k=0;k<6;k++) {
-    const outer=k===0||k===5;
+  for(let k=0;k<strips;k++) {
+    const outer=k===0||k===strips-1;
     for(let i=0;i<stations.length-1;i++) {
       const arch=outer && ((i>=2 && i<6)||(i>=13 && i<17));
       const end=i===0||i===stations.length-2;
