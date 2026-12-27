@@ -27,6 +27,8 @@ Smashing a valuable puts pressure on Larry and destroys its full resale value. T
 | Pause or restart | P or Esc | Pause |
 | Toggle sound | M | Speaker |
 
+Get within 1.6 m to swing. The sight guides your reach. The first surface the shaft or hook touches stops the blow, and a white × marks where damage landed. If the fender keeps catching the bar when aiming for a tire, step back a little. A very light graze costs no pawn value.
+
 ## Adjust mesh detail
 
 Use **Mesh detail** on the title screen or press **P** to adjust it during a job. The five settings run from **Low** to **Max**. **High** is the default. Your browser remembers the setting when local storage is available.
@@ -65,14 +67,16 @@ python3 -m http.server 8091 --bind 127.0.0.1
 
 - Rebuild the portable game with `python3 tools/standalone.py`. Python 3 and [vendored Three.js](vendor/three/LICENSE) are the only build requirements.
 - Run the logic, movement and simulator checks with `node --test --test-concurrency=1 tests/*_test.js` on a recent Node.js release.
-- Open [the browser integration checks](http://127.0.0.1:8091/tests/game.html) to test ray hits, damage, inventory and completion in a WebGL scene.
+- Open [the browser integration checks](http://127.0.0.1:8091/tests/game.html) to test swept strikes, damage, inventory and completion in a WebGL scene.
 - The inherited [Frakture lab](http://127.0.0.1:8091/lab.html) and [its documentation](FRAKTURE.md) remain available. Use `python3 tools/standalone.py --lab` to rebuild its separate offline edition.
 
 ## Simulation
 
-`src/game/job.js` tracks inventory, payouts and terminal states. `driveway.js` creates the level, tests line of sight and manages collision bounds. `main.js` connects input, the swing contact time, sound and the interface.
+`src/game/job.js` tracks inventory, payouts and terminal states. `driveway.js` creates the level, tests line of sight and manages collision bounds. `main.js` connects input, impacts, sound and the interface.
 
-Each crowbar swing uses an effective tip mass of 1.4 kg and a speed of 7.5 m/s, about 39 joules before contact. The momentum transferred to a brittle surface depends on the mass and motion of the struck patch. The contact patch narrows for smaller panes. Frakture's adaptive finite element solver computes deformation and stress. The separation tensor determines where brittle meshes split.
+`swing.js` drives both the visible crowbar and six rounded cylinders along the exposed shaft and hook. The claw tips share one capsule. During the forward stroke, `contact.js` traces the moving wrist and camera in intervals up to 10 ms. Swept bounds discard distant objects and triangles. Within each interval `sweep.js` advances the capsule endpoints linearly to find first contact with a face, edge or vertex. Car parts, valuables, tabletops and the interior can intercept the strike. The grip, backswing and recovery are visual only.
+
+The effective tool mass is 1.4 kg. Impact speed is capped at 7.5 m/s, limiting incoming energy to about 39 joules. The closing speed along the contact normal sets the strength of the recoil and the impulse on a brittle surface. The impulse also depends on the mass and motion of the nodes under the contacting segment. Below 1.15 m/s the blow glances off without damage. The local steel solve lets a short capsule slide and rebound at a fixed shaft angle over 18 ms. Frakture's adaptive finite element solver computes deformation and stress. The separation tensor determines where brittle meshes split.
 
 The game spreads each solve over display frames. Hit setup and solver steps share a 5.5 ms budget per frame. A single step or setup can exceed that budget, and drawing takes additional time. After fracture, a separate clock tracks elapsed playback time for the rigid pieces to avoid speeding them up on high refresh rate displays.
 

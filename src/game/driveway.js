@@ -7,8 +7,11 @@ import { Damage } from './damage.js';
 import { warmFracture } from './shell.js';
 import { prepareProp } from './props.js';
 import { Crowbar } from './bar.js';
+import { REACH } from './swing.js';
+import { firstContact, swingPath } from './contact.js';
 
-const REACH=2.32, Z=-4.42;
+const PICKUP_REACH=2.32, Z=-4.42;
+const spent=t=>!t.shell && t.hits>=(t.kind==='metal'?3:1);
 const places={
   stereo:[-3.28,.86,.11], camera:[-2.39,.86,-.14], vase:[-1.66,.86,0], trophy:[-.89,.86,.09],
   guitar:[.07,0,-.19], amp:[1.16,.86,.11], tv:[2.48,.86,-.16]
@@ -53,8 +56,9 @@ export class Driveway {
     const scene=this.scene=new T.Scene();
     const stands=street(scene,env);
     stands.push({x:0,z:0,hx:2.3,hz:.965});
+    // Keep the opening windshield patch under the sight at 1.50 m.
     this.layout={stands,width:16,depth:11.8,centerZ:-.4,
-      spawn:{x:1.92,y:1.60,z:1.68,pitch:-.26,yaw:.82}};
+      spawn:{x:1.2329,y:1.60,z:1.30387,pitch:-.3881,yaw:.68}};
     this.targets=car(scene);
     this.damage=new Damage(scene,this.targets,detail);
     this.bar=new Crowbar(env);
@@ -178,9 +182,29 @@ export class Driveway {
       if(!hit || hit.distance>=nearest) continue;
       nearest=hit.distance;
       this.focus={target:t,hit,near:hit.distance<=REACH,
-        spent:!t.shell && t.hits>=(t.kind==='metal'?3:1)};
+        canTake:t.item?.state==='display' && hit.distance<=PICKUP_REACH,spent:spent(t)};
     }
     return this.focus;
+  }
+  beginSwing() {
+    const {camera,bar}=this;
+    const distance=this.aim()?.hit.distance ?? REACH;
+    bar.swing.begin(distance,Math.asin(-this.direction.y));
+    this.previous={time:0,position:camera.position.clone(),quaternion:camera.quaternion.clone()};
+  }
+  sweepSwing(elapsed) {
+    const {previous,camera,bar}=this;
+    if(!previous || bar.swing.stopped) return null;
+    const path=swingPath(bar.swing,previous.time,elapsed,previous,camera);
+    const strike=firstContact(path,this.targets,this.blockers);
+    if(strike) {
+      bar.swing.stop(strike,elapsed,previous,camera);
+      if(strike.target) strike.spent=spent(strike.target);
+    }
+    previous.position.copy(camera.position);
+    previous.quaternion.copy(camera.quaternion);
+    previous.time=elapsed;
+    return strike;
   }
   render(play,controls,elapsed,dt) {
     const {renderer,camera,bar,damage}=this;

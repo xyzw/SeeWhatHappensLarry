@@ -4,7 +4,7 @@ import { LaneSim } from '../sim/lane.js';
 import { Plate } from '../render/plate.js';
 import { glassMesh } from './glazing.js';
 import { DEFAULT_DETAIL, DETAILS } from './detail.js';
-import { strikeNodes, finishFEM, advanceDebris, debris } from './impulse.js';
+import { strikeNodes, localContact, finishFEM, advanceDebris, debris } from './impulse.js';
 
 // The high-frequency event takes a few milliseconds of simulation time.
 // Display it over several frames, then carry separated pieces at real speed.
@@ -115,7 +115,7 @@ export class Shell {
     }
     const {sim}=this;
     const body=first ? undefined : sim.fragments.rigids[sim.fragments.nodeRigid[hit.face.a]];
-    strikeNodes(sim,p,inward,this.radius,body);
+    strikeNodes(sim,p,inward,this.radius,body,localContact(root,hit));
     this.solving=true;
     if(this.original) this.setView(sim.viewMode);
     this.stop=sim.time+burst;

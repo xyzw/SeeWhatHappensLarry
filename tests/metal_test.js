@@ -1,6 +1,7 @@
 import * as T from '../vendor/three/three.module.js';
 import { car } from '../src/game/car.js';
 import { MetalImpact, preparePanel } from '../src/game/metal.js';
+import { CROWBAR } from '../src/game/impulse.js';
 import { DEFAULT_DETAIL, DETAILS } from '../src/game/detail.js';
 import { check, summary } from './harness.js';
 
@@ -101,4 +102,34 @@ for(const {dent,position} of hits) {
 const fresh=flatPanel().sample(0);
 check(fresh.world!==hits[0].dent.world && fresh.world.time===0 && fresh.world.ep.every(v=>v===0),
   'returning to a cached mesh starts with unstressed steel');
+
+// The sheet normal is world -X. Its two tangent directions are +Z and
+// +Y, so rolling the shaft through 90 degrees must turn the long dent.
+function contact(axis,level,speed=CROWBAR.speed,slide=0) {
+  const {root}=flatPanel(),point=root.position,normal=new T.Vector3(-1,0,0);
+  const radius=.016,center=point.clone().addScaledVector(normal,radius);
+  const a=center.clone().addScaledVector(axis,axis.x<0?0:-.2);
+  const b=center.clone().addScaledVector(axis,.2);
+  const tool={a,b,radius,speed,velocity:new T.Vector3(speed,slide,0)};
+  const dent=new MetalImpact({root},{point,tool},normal,null,level);
+  const w=dent.world,ball=w.balls[0],initial=w.energy().total;
+  dent.step(Infinity);
+  const pos=root.geometry.attributes.position;
+  const depth=(x,y)=>-pos.getZ(middle+x+41*y);
+  const spread=depth(3,0)+depth(-3,0)-depth(0,3)-depth(0,-3);
+  const bounded=w.balls.length===1 && ball.mass===CROWBAR.mass && ball.hits>0 && ball.vel[2]>0 &&
+    initial<=.5*CROWBAR.mass*CROWBAR.speed**2+1e-8 && w.energy().total<initial;
+  return {depth:depth(0,0),spread,bounded};
+}
+for(let d=0;d<DETAILS.length;d++) {
+  const tip=contact(new T.Vector3(-1,0,.4).normalize(),d);
+  const shaft=contact(new T.Vector3(0,0,1),d);
+  check(tip.bounded && shaft.bounded && tip.depth>shaft.depth && shaft.depth>.008 && shaft.spread>.005,
+    DETAILS[d].name+' resolves the cap and the wider shaft dent with one rebounding tool');
+}
+const vertical=contact(new T.Vector3(0,1,0),DEFAULT_DETAIL);
+const glancing=contact(new T.Vector3(0,0,1),DEFAULT_DETAIL,2,12);
+check(vertical.bounded && vertical.spread<-.005,'the long dent follows the shaft orientation');
+check(glancing.bounded && glancing.depth>0 && glancing.depth<.006,
+  'a sliding hit stays shallow and respects the swing energy budget');
 summary('metal_test');

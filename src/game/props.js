@@ -2,7 +2,7 @@ import * as T from '../../vendor/three/three.module.js';
 import { LaneSim } from '../sim/lane.js';
 import { buildPlate } from '../sim/platemesh.js';
 import { getMaterial } from '../sim/materials.js';
-import { strikeNodes, finishFEM, advanceDebris, debris } from './impulse.js';
+import { strikeNodes, localContact, finishFEM, advanceDebris, debris } from './impulse.js';
 import { DEFAULT_DETAIL, DETAILS } from './detail.js';
 
 // Equivalent bulk properties for the cabinet and its contents. Preserve
@@ -240,7 +240,7 @@ export class PropImpact {
     const elevation=root.matrixWorld.elements[13];
     sim.world.groundY=-elevation;
     if(elevation>0) sim.fragments.pedestalHalf=.386;
-    strikeNodes(sim,point,direction,radius);
+    strikeNodes(sim,point,direction,radius,undefined,localContact(root,hit));
     this.stats=plan.stats;
     for(const skin of this.skins) skin.castShadow=false;
   }

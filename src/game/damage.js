@@ -135,7 +135,8 @@ export class Damage {
     this.clearPreview();
     const start=performance.now();
     const {root,kind,item}=target;
-    const normal=hit.face.normal.clone().applyNormalMatrix(new T.Matrix3().getNormalMatrix(hit.object.matrixWorld));
+    const normal=hit.tool?.normal.clone() ??
+      hit.face.normal.clone().applyNormalMatrix(new T.Matrix3().getNormalMatrix(hit.object.matrixWorld));
     if(normal.dot(dir)>0) normal.negate();
     let impact;
     if(kind==='tire') {

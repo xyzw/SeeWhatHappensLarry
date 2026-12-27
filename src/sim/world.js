@@ -812,9 +812,17 @@ export class World {
       for (let k = 0; k < nb; k++) {
         const b = balls[k];
         const bp = b.pos, R = b.radius;
-        const dz = pz - bp[2];
-        if (dz > R || dz < -R) continue;
-        const dx = px - bp[0], dy = py - bp[1];
+        let dz = pz - bp[2];
+        const axis = b.capsule;
+        if (!axis && (dz > R || dz < -R)) continue;
+        let dx = px - bp[0], dy = py - bp[1];
+        if (axis) {
+          // A translating tool can present a line of contact to the FEM
+          // sheet. The nearest point on the finite axis covers both rounded
+          // ends and the shaft, all sharing one mass and rebound velocity.
+          const t = Math.max(axis.start, Math.min(axis.end, dx*axis.x + dy*axis.y + dz*axis.z));
+          dx -= t*axis.x; dy -= t*axis.y; dz -= t*axis.z;
+        }
         const d2 = dx * dx + dy * dy + dz * dz;
         if (d2 >= R * R || d2 < 1e-24 || !b.live) continue;
         const d = Math.sqrt(d2);

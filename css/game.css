@@ -92,7 +92,7 @@ h2{font-size:clamp(34px,5vmin,53px);letter-spacing:-.06em;font-weight:1000;line-
 .sight.active,.sight.prize{background:var(--gold)}
 .sight.active:before{border-color:var(--gold);border-width:2px}
 .sight.prize:before{border-color:var(--mint);border-width:2px}
-.sight.hit:after{content:'×';font:bold 52px Arial;color:#fff;opacity:.92;text-shadow:1px 1px 4px #401a12}
+.sight.hit:after{content:'×';left:calc(50% + var(--dx));top:calc(50% + var(--dy));font:bold 40px Arial;color:#fff;opacity:.92;text-shadow:1px 1px 4px #401a12}
 #hint,#toast,#keys{position:absolute;left:50%;transform:translateX(-50%);background:#1b1328e0;padding:11px 18px;border-radius:5px;font-size:15px;font-weight:700;text-align:center;line-height:1.4;width:max-content;max-width:92%}
 #hint{top:57%;color:var(--paper)}
 #hint b{color:var(--mint)}

@@ -5,13 +5,15 @@ import { Foley } from './audio.js';
 import { cancelProp } from './props.js';
 import { DEFAULT_DETAIL, DETAILS } from './detail.js';
 import { previewMesh } from './meshPreview.js';
+import { CYCLE, FOLLOW } from './swing.js';
+import { CROWBAR } from './impulse.js';
 
 const $=id=>document.getElementById(id);
 const job=new Job(),audio=new Foley();
 const canvas=$('world');
 const slider=$('meshDetail');
 let mode='title',world,controls;
-let elapsed=Infinity,contact=false,messageUntil=0,flashUntil=0,lastFrame=0;
+let elapsed=Infinity,contact=false,messageUntil=0,flashUntil=0,flashPoint,lastFrame=0;
 
 function showDetail() {
   const detail=slider.valueAsNumber;
@@ -89,17 +91,18 @@ function refreshAim() {
   world.damage.inspect(focus);
   const hint=$('hint'),sight=$('sight');
   hint.hidden=!focus;
-  sight.classList.toggle('active',!!(focus?.near && !focus.spent));
-  sight.classList.toggle('prize',!!(focus?.near && focus.target.item));
+  sight.classList.toggle('active',!!(focus?.canTake || (focus?.near && !focus.spent)));
+  sight.classList.toggle('prize',!!focus?.canTake);
   if(!focus) return;
   const {target:t,near,spent}=focus;
   hint.textContent=t.name+'  ·  ';
-  if(!near) hint.append('Move closer');
+  if(!near && !focus.canTake) hint.append('Move closer');
   else if(spent) hint.append('Wrecked');
   else if(t.item && t.item.state==='display') {
     const take=document.createElement('b');
     take.textContent=(matchMedia('(pointer:coarse)').matches?'Take ':'[E] Take ')+cash(t.item.price);
     hint.append(take);
+    if(!near) hint.append(' · Move closer to hit');
   } else hint.append(t.hits?'Hit again':'Smash');
 }
 
@@ -112,7 +115,7 @@ function invalidate(shadows=true) {
 function take() {
   if(mode!=='play' || job.state!=='active' || contact) return;
   const f=world.aim(),item=f?.target.item;
-  if(!f?.near || !item || !job.take(item)) {
+  if(!f?.canTake || !job.take(item)) {
     say('Repo tip','Aim at a valuable on the driveway and get within reach.',2);
     return;
   }
@@ -124,29 +127,32 @@ function take() {
 }
 
 function swing() {
-  if(mode!=='play' || elapsed<.47 || job.state!=='active') return;
+  if(mode!=='play' || elapsed<CYCLE || job.state!=='active') return;
+  world.beginSwing();
   job.swings++;
   audio.sound('swing');
   elapsed=0;
   contact=true;
 }
 
-function impact() {
+function impact(f) {
   contact=false;
-  const f=world.aim();
-  if(!f?.near || f.spent) {
+  if(!f?.target || f.spent || f.target.shell?.solving || f.hit.tool.speed<1.15) {
+    if(f) audio.sound('tap',.4+.6*f.hit.tool.speed/CROWBAR.speed);
     if(f?.spent) say('Wrecked','Try a fresh panel, window or tire.',1.6);
-    else say('Missed','Get close and center the sight on your target.',1.6);
+    else if(!f) say('Missed','Get close and center the sight on your target.',1.6);
+    else if(!f.target) say('Blocked','Make room for the swing.',1.2);
+    else if(!f.target.shell?.solving) say('Glancing blow','Try a more direct hit.',1.2);
     return;
   }
   const old=job.payment,first=job.smashed===0,t=f.target;
   const repeat=t.hits>0 && !!t.shell;
   const amount=job.strike(t);
-  world.damage.hit(t,f.hit,world.direction);
+  world.damage.hit(t,f.hit,f.hit.tool.velocity);
   showUntil=job.seconds+4;
-  audio.sound(t.kind);
+  audio.sound(t.kind,.35+.65*f.hit.tool.speed/CROWBAR.speed);
   flashUntil=job.seconds+.12;
-  $('sight').classList.add('hit');
+  flashPoint=f.hit.point;
   // Windows never cast shadows. Update a panel's shadow after it settles.
   invalidate(t.item || (t.kind!=='glass' && t.kind!=='metal'));
   if(repeat) return;
@@ -358,10 +364,21 @@ function frame(time) {
   job.seconds+=duration;
   elapsed+=dt;
   if(controls.update(dt) || world.damage.changed) refreshAim();
-  if(contact && elapsed>=.16) impact();
-  if(job.seconds>=flashUntil) $('sight').classList.remove('hit');
+  if(contact) {
+    const strike=world.sweepSwing(elapsed);
+    if(strike || elapsed>=FOLLOW) impact(strike);
+  }
   if(job.seconds>=messageUntil) $('toast').hidden=true;
   world.render(true,controls,elapsed,dt);
+  // A shaft strike can land well away from the sight. Keep the brief
+  // hit marker on that world point while the player turns.
+  if(flashPoint) {
+    const sight=$('sight'),p=flashPoint.clone().project(world.camera);
+    if(job.seconds>=flashUntil) flashPoint=null;
+    sight.classList.toggle('hit',!!flashPoint && Math.abs(p.z)<=1);
+    sight.style.setProperty('--dx',50*p.x+'vw');
+    sight.style.setProperty('--dy',-50*p.y+'vh');
+  }
   updatePhysics();
   if(job.state!=='active' && elapsed>.9) finish();
 }

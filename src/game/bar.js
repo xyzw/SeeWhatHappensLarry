@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { BAR_SCALE, STOCK, Swing } from './swing.js';
 
 function steel(color,metalness=.65,roughness=.36) {
   return new T.MeshStandardMaterial({color,metalness,roughness});
@@ -7,13 +8,6 @@ function steel(color,metalness=.65,roughness=.36) {
 // Loft octagonal stock along the bend. The two tapered, flattened tips
 // separate to form a real nail slot, visible as the hook swings past.
 function hook(parent,metal,edge) {
-  const sections=[
-    [0,.055,0,1,1],[0,.372,0,1,1],[0,.407,0,1.03,1.08],
-    [-.004,.434,.23,1.06,1.12],[-.014,.451,.59,1.05,1.15],
-    [-.031,.464,1.07,.97,1.21],[-.052,.469,1.53,.9,1.24],
-    [-.072,.466,1.94,.76,1.28],[-.086,.455,2.38,.66,1.34],
-    [-.097,.443,2.52,.48,1.41],
-  ];
   function loft(secs,mat) {
     const pos=[],idx=[];
     secs.forEach(([x,y,a,w,h,z=0],i)=>{
@@ -34,7 +28,7 @@ function hook(parent,metal,edge) {
     const m=new T.Mesh(g,mat);
     parent.add(m);
   }
-  loft(sections,metal);
+  loft(STOCK,metal);
   for(const sign of [-1,1]) loft([[-.096,.444,2.52,.51,.715,.010*sign],
     [-.105,.428,2.63,.35,.63,.012*sign],[-.113,.411,2.77,.14,.53,.014*sign]],edge);
 }
@@ -42,8 +36,10 @@ function hook(parent,metal,edge) {
 export class Crowbar {
   constructor(environment) {
     const scene=this.scene=new T.Scene();
-    this.cam=new T.PerspectiveCamera(54,1,.01,5);
+    this.cam=new T.PerspectiveCamera(63,1,.038,120);
+    this.swing=new Swing();
     this.pivot=new T.Group();
+    this.pivot.scale.setScalar(BAR_SCALE);
     scene.add(this.pivot);
     scene.environment=environment;
     scene.environmentIntensity=.62;
@@ -93,24 +89,28 @@ export class Crowbar {
     }
     grip.add(pad([.018,.029,.047],[.023,.052,.022],[-.06,.3,.61],glove));
     grip.add(pad([-.005,.062,.033],[.023,.022,.018],[.3,.4,.75],leather));
+    // The extended hand can leave the bottom of the view during a swing.
+    this.sleeve=new T.Mesh(new T.CylinderGeometry(.088,.126,1,16),steel(0x272336,.05,.88));
+    this.cuff=new T.Mesh(new T.CylinderGeometry(.091,.096,.052,16),glove);
+    scene.add(this.sleeve,this.cuff);
     this.step=0;
   }
   draw(renderer,aspect,motion,time,dt) {
     this.cam.aspect=aspect;
     this.cam.updateProjectionMatrix();
-    const size=Math.min(1,aspect*1.28);
     const walking=Math.min(1,motion/2.3);
     this.step+=dt*motion*4.4;
-    // The claw meets the centre of the sight at the contact tick (160 ms).
-    const u=Math.min(time/.16,1), f=1-Math.min(1,Math.max(0,(time-.16)/.31));
-    const strike=(u*u*(3-2*u))*(f*f*(3-2*f));
-    const pull=Math.sin(u*Math.PI)*Math.max(0,1-u*1.3);
-    const x=.189*aspect;
-    this.pivot.position.set(x*(1-.67*strike)+.012*walking*Math.sin(this.step)+.075*pull,
-      -.266+.011*walking*Math.sin(2*this.step)+.093*pull+.071*strike,-.69-.105*strike);
-    this.pivot.scale.setScalar(size);
-    this.pivot.rotation.set(-.24- .82*strike+.82*pull, .34-.44*strike,
-      -.157+.18*strike-.38*pull+.023*walking*Math.sin(this.step),'ZXY');
+    const {p,q}=this.swing.pose(time,aspect,walking,this.step);
+    this.pivot.position.copy(p);
+    this.pivot.quaternion.copy(q);
+    const wrist=new T.Vector3(.081,-.143,.099).multiplyScalar(BAR_SCALE).applyQuaternion(q).add(p);
+    const elbow=new T.Vector3(.42,-.54,-.1);
+    const axis=wrist.clone().sub(elbow);
+    this.sleeve.position.lerpVectors(wrist,elbow,.5);
+    this.sleeve.scale.y=axis.length();
+    this.sleeve.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),axis.normalize());
+    this.cuff.position.copy(wrist).addScaledVector(axis,-.017);
+    this.cuff.quaternion.copy(this.sleeve.quaternion);
     renderer.autoClear=false;
     renderer.clearDepth();
     renderer.render(this.scene,this.cam);

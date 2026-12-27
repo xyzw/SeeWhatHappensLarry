@@ -4,18 +4,36 @@ export const CROWBAR={mass:1.4,speed:7.5,restitution:.08};
 
 export const debris={dtCoarse:1/360,sleepSpeed:.115,wakeGroundSpeed:Infinity,maxSpin:30};
 
+// Limit the footprint to the neighbourhood of the struck face. Only a
+// small part of a long shaft can bear on a curved or uneven surface.
+export function localContact(root,hit) {
+  const tool=hit.tool;
+  if(!tool) return;
+  const axis=root.worldToLocal(tool.b.clone()).sub(root.worldToLocal(tool.a.clone()));
+  const length=axis.length();
+  return {axis:axis.normalize(),start:-Math.min(.075,tool.along*length),
+    end:Math.min(.075,(1-tool.along)*length),speed:tool.speed};
+}
+
 // Collide a tool of finite effective mass against a weighted patch of nodes.
 // a_i = m_i w_i / sum(m w) interpolates the contact velocity and distributes
 // the equal & opposite impulse. This avoids injecting unbounded energy when
 // the crowbar happens to land exactly on a very light node.
-export function strikeNodes(sim,point,direction,radius,component) {
-  const {speed,mass,restitution}=CROWBAR;
+export function strikeNodes(sim,point,direction,radius,component,tool) {
+  const {mass,restitution}=CROWBAR;
+  const speed=tool?.speed ?? CROWBAR.speed;
   const {world:w,fragments:fr}=sim;
   fr.syncPositions();
   const {x,v,clamped}=w;
   function distance2(n) {
     const j=3*n;
-    return (x[j]-point.x)**2+(x[j+1]-point.y)**2+(x[j+2]-point.z)**2;
+    let a=x[j]-point.x,b=x[j+1]-point.y,c=x[j+2]-point.z;
+    if(tool) {
+      const {axis,start,end}=tool;
+      const u=Math.max(start,Math.min(end,a*axis.x+b*axis.y+c*axis.z));
+      a-=u*axis.x;b-=u*axis.y;c-=u*axis.z;
+    }
+    return a*a+b*b+c*c;
   }
   let closest=-1,dist=Infinity;
   for(let i=0;i<(component?.nodes.length ?? w.nNodes);i++) {

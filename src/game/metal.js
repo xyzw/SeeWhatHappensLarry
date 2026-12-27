@@ -40,6 +40,32 @@ export function preparePanel(detail=DEFAULT_DETAIL) {
   return patch;
 }
 
+// Carry the swept contact into the support patch. Hold the axis fixed
+// during the short solve, allowing the entire tool to slide and rebound.
+function toolContact(body,hit,basis,h) {
+  const {tool,point}=hit;
+  const toPlate=basis.clone().transpose();
+  const axis=tool.b.clone().sub(tool.a),length=axis.length();
+  axis.normalize();
+  const along=T.MathUtils.clamp(point.clone().sub(tool.a).dot(axis),0,length);
+  const {x,y,z}=axis.applyMatrix3(toPlate);
+  // Only the neighbourhood of the hit is represented by the tangent
+  // patch. Keep the shaft clear of artificial edge supports.
+  const start=-Math.min(along,.075),end=Math.min(length-along,.075);
+  body.capsule={x,y,z,start,end};
+  // Include the nodal sampling width so the tip cannot pass between
+  // coarse sheet nodes. Start just tangent to the undeformed steel.
+  body.radius=Math.hypot(tool.radius,h);
+  body.pos[2]=thickness/2+body.radius-Math.min(start*z,end*z);
+  // Preserve closing speed and spend only the remaining kinetic energy
+  // on sliding. Camera motion cannot turn a graze into a full-energy dent.
+  const v=tool.velocity.clone().applyMatrix3(toPlate);
+  const speed=T.MathUtils.clamp(tool.speed,0,CROWBAR.speed);
+  v.z=0;
+  v.clampLength(0,Math.sqrt(CROWBAR.speed**2-speed**2));
+  body.vel.set([v.x,v.y,-speed]);
+}
+
 const finishes=new WeakMap();
 const diagnostic=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide});
 const ramp=[0x203b88,0x2cc5dc,0xffe878,0xff562b].map(c=>new T.Color(c));
@@ -132,6 +158,7 @@ export class MetalImpact {
     const x=(Math.abs(z.y)<.9?new T.Vector3(0,1,0):new T.Vector3(0,0,1)).cross(z).normalize();
     const y=new T.Vector3().crossVectors(z,x);
     const basis=new T.Matrix3().set(x.x,y.x,z.x,x.y,y.y,z.y,x.z,y.z,z.z);
+    if(hit.tool) toolContact(this.world.balls[0],hit,basis,DETAILS[detail].panel);
     this.target=target;
     this.bindings=[];
     target.root.traverse(o=>{

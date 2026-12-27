@@ -42,10 +42,11 @@ export class Foley {
     tone.connect(vol); vol.connect(this.out);
     source.start(t);source.stop(t+duration+.01);
   }
-  sound(type) {
+  sound(type,level=1) {
     if(!this.ctx || !this.enabled) return;
-    const play=(...args)=>this.voice(...args);
+    const play=(f,end,duration,gain,...args)=>this.voice(f,end,duration,gain*level,...args);
     if(type==='swing') { play(320,2100,.31,.56,0,true); return; }
+    if(type==='tap') { play(1850,1250,.105,.19);play(2650,400,.07,.38,0,true);return; }
     if(type==='ui' || type==='take') { play(610,type==='ui'?410:1200,.11,.24);play(2100,500,.06,.23,0,true);return; }
     if(type==='paid') {
       play(1100,1090,.45,.23);
