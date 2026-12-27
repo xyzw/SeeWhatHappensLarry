@@ -1,8 +1,15 @@
+// Effective mass at the swinging tip, in kg, and incident speed, in m/s.
+// One swing carries about 39 J before contact, including against steel.
+export const CROWBAR={mass:1.4,speed:7.5,restitution:.08};
+
+export const debris={dtCoarse:1/360,sleepSpeed:.115,wakeGroundSpeed:Infinity,maxSpin:30};
+
 // Collide a tool of finite effective mass against a weighted patch of nodes.
 // a_i = m_i w_i / sum(m w) interpolates the contact velocity and distributes
 // the equal & opposite impulse. This avoids injecting unbounded energy when
 // the crowbar happens to land exactly on a very light node.
-export function strikeNodes(sim,point,direction,radius,speed,mass=2.1,component) {
+export function strikeNodes(sim,point,direction,radius,component) {
+  const {speed,mass,restitution}=CROWBAR;
   const {world:w,fragments:fr}=sim;
   fr.syncPositions();
   const {x,v,clamped}=w;
@@ -31,7 +38,7 @@ export function strikeNodes(sim,point,direction,radius,speed,mass=2.1,component)
     momentum+=m*(dx*v[j]+dy*v[j+1]+dz*v[j+2]);
   }
   if(!m1) return 0;
-  const impulse=1.08*Math.max(0,speed-momentum/m1)/(1/mass+m2/(m1*m1));
+  const impulse=(1+restitution)*Math.max(0,speed-momentum/m1)/(1/mass+m2/(m1*m1));
   for(const n of nodes) {
     const dv=impulse*weight(n)/m1,j=3*n;
     v[j]+=dx*dv;v[j+1]+=dy*dv;v[j+2]+=dz*dv;
@@ -46,4 +53,11 @@ export function finishFEM(sim) {
   if(w.nActiveTets) fr.scan(true,w.time,true);
   w.nHot=0;
   fr._setDt();
+}
+
+// The rigid solver advances in whole substeps. Accumulate display time
+// separately so the last substep's overshoot is credited to the next frame.
+export function advanceDebris(impact,dt,budget) {
+  impact.debrisTime+=dt;
+  impact.sim.advance(impact.debrisTime,budget);
 }

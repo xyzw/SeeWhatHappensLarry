@@ -27,6 +27,14 @@ for(const id of ['tv','stereo','camera','amp','guitar','trophy']) {
   for(let frame=0;frame<16;frame++) effect.step(Infinity,1/60);
   check(stats.splits>0 && !sim.world.nActiveTets && stats.pieces>1 && sim.world.lastFemStep>0,
     id+' splits under stress and transfers to moving rigid fragments');
+  const pieces=sim.fragments.rigids.filter(Boolean);
+  const total=pieces.reduce((sum,b)=>sum+b.mass,0);
+  check(pieces.some(b=>b.mass>.25*total) && pieces.every(b=>Math.hypot(...b.vel)<5),
+    id+' retains a substantial piece and releases slower fragments');
+  const start=sim.time;
+  for(let i=0;i<10;i++) effect.step(Infinity,1/144);
+  check(Math.abs(sim.time-start-10/144)<=sim.fragments.dtCoarse+1e-10,
+    id+' tracks elapsed time on a high refresh rate display');
   check(effect.skins.every(({geometry:g})=>g.attributes.position.count>0 &&
     g.attributes.position.array.every(Number.isFinite) && g.attributes.normal.array.every(Number.isFinite))
     && first.some((x,i)=>Math.abs(x-effect.skins[0].geometry.attributes.position.array[i])>.005),

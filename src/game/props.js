@@ -2,16 +2,16 @@ import * as T from '../../vendor/three/three.module.js';
 import { LaneSim } from '../sim/lane.js';
 import { buildPlate } from '../sim/platemesh.js';
 import { getMaterial } from '../sim/materials.js';
-import { strikeNodes, finishFEM } from './impulse.js';
+import { strikeNodes, finishFEM, advanceDebris, debris } from './impulse.js';
 
 // Equivalent bulk properties for the cabinet and its contents. Preserve
 // the mass of the hollow assembly and scale stiffness with its density.
 // [preset, assembled kg, effective tensile strength / Young's modulus]
 const clock=()=>globalThis.performance?.now() ?? Date.now();
 const construction={
-  guitar:['ceramic',4,.0019], trophy:['castIron',3.8,.0025],
-  camera:['acrylic',2.1,.003], stereo:['acrylic',6,.0027],
-  amp:['ceramic',10,.0022], tv:['glass',15,.0013],
+  guitar:['ceramic',4,.0042], trophy:['castIron',3.8,.0012],
+  camera:['acrylic',2.1,.0019], stereo:['acrylic',6,.0019],
+  amp:['ceramic',10,.002], tv:['glass',15,.0013],
 };
 
 function assembly(root,id) {
@@ -163,7 +163,7 @@ function initialize(plan) {
   const {mesh,material,skins}=plan;
   plan.sim=new LaneSim({mesh,material,clamp:()=>false,
     wall:{layers:mesh.layers},fracture:{sideWeight:2.5,cutFloor:.2},
-    fragments:{dtCoarse:1/360,wakeGroundSpeed:Infinity,sleepSpeed:.115}});
+    fragments:debris});
   plan.cells=prisms(mesh);
   plan.binding=bind(skins,plan.cells,mesh.X[5]-mesh.X[2]);
 }
@@ -212,7 +212,7 @@ export class PropImpact {
     const elevation=root.matrixWorld.elements[13];
     sim.world.groundY=-elevation;
     if(elevation>0) sim.fragments.pedestalHalf=.386;
-    strikeNodes(sim,point,direction,1.62*h,17);
+    strikeNodes(sim,point,direction,1.62*h);
     this.stats={tets:mesh.nTets,steps:0,splits:0,pieces:1};
     for(const skin of this.skins) skin.castShadow=false;
   }
@@ -225,7 +225,10 @@ export class PropImpact {
       sim.advance(Math.min(end,sim.time+dt*.03),budgetMs*.55);
       this.stats.steps=sim.steps;
       this.stats.splits=w.stats.splits;
-      if(sim.time>=end) finishFEM(sim);
+      if(sim.time>=end) {
+        finishFEM(sim);
+        this.debrisTime=sim.time;
+      }
     }
     this.stats.pieces=sim.fragments.nRigid+sim.fragments.nPieces;
     if(this.binding) {
@@ -250,7 +253,7 @@ export class PropImpact {
         skin.frustumCulled=false;
       }
     }
-    if(sim.time>=end) sim.advance(sim.time+dt,Math.max(.1,budgetMs-(clock()-start)));
+    if(sim.time>=end) advanceDebris(this,dt,Math.max(.1,budgetMs-(clock()-start)));
     sim.fragments.syncPositions();
     const x=w.x,offsets=this.offsets;
     for(let i=0;i<this.cells.length;i++) {

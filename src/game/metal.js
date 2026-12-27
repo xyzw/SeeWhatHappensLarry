@@ -2,6 +2,7 @@ import * as T from '../../vendor/three/three.module.js';
 import { World } from '../sim/world.js';
 import { buildPlate } from '../sim/platemesh.js';
 import { getMaterial } from '../sim/materials.js';
+import { CROWBAR } from './impulse.js';
 
 // A local tangent plate models the unsupported span around a strike. The
 // perimeter represents support from the rest of the car. Solve plastic flow
@@ -19,8 +20,8 @@ function panel() {
   world.finalize();
   // Approximate the rounded end and effective mass of the swinging tool.
   // It is free to decelerate and rebound on contact with the plate nodes.
-  const radius=.058;
-  world.addBall({radius,mass:2,pos:[0,half,thickness/2+radius],vel:[0,0,-14],restitution:.08});
+  const radius=.058,{mass,speed,restitution}=CROWBAR;
+  world.addBall({radius,mass,pos:[0,half,thickness/2+radius],vel:[0,0,-speed],restitution});
   return world;
 }
 

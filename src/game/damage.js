@@ -92,9 +92,9 @@ export class Damage {
       impact=new PropImpact(target,hit,normal);
     } else {
       impact=new MetalImpact(target,hit,normal);
-      for(let i=0;i<18;i++) {
-        const speed=new V(jitter(),jitter(),jitter()).addScaledVector(normal,1.12).multiplyScalar(2.8);
-        this.sparks.push({p:hit.point.clone(),speed,age:0,life:noise()*.17+.08});
+      for(let i=0;i<5;i++) {
+        const speed=new V(jitter(),jitter(),jitter()).addScaledVector(normal,1.12).multiplyScalar(1.35);
+        this.sparks.push({p:hit.point.clone(),speed,age:0,life:noise()*.06+.055});
       }
     }
     impact.target=target;
@@ -134,7 +134,7 @@ export class Damage {
       s.age+=dt;if(s.age>=s.life || n>=45) continue;
       s.speed.y-=9.81*dt;s.p.addScaledVector(s.speed,dt);
       matrix.lookAt(s.p,tmp.copy(s.p).add(s.speed),up);
-      matrix.scale(axis.set(.005,.005,.095*(1-s.age/s.life))).setPosition(s.p);
+      matrix.scale(axis.set(.003,.003,.035*(1-s.age/s.life))).setPosition(s.p);
       this.flares.setMatrixAt(n,matrix);
       this.sparks[n++]=s;
     }

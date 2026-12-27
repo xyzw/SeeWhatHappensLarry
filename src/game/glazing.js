@@ -66,5 +66,5 @@ export function glassMesh(target,point) {
   // Boundary columns precede the interior samples. Clamp both faces to
   // the frame, leaving the interior free to bend and tear on impact.
   const clamp=(x,y,z,node)=>node<2*rim;
-  return {mesh,clamp};
+  return {mesh,clamp,spacing};
 }

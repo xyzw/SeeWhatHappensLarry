@@ -50,7 +50,9 @@ python3 -m http.server 8091 --bind 127.0.0.1
 
 `src/game/job.js` tracks inventory, payouts and terminal states. `driveway.js` creates the level, tests line of sight and manages collision bounds. `main.js` connects input, the swing contact time, sound and the interface.
 
-The crowbar transfers momentum to a small patch of the struck surface. Frakture's adaptive finite element solver computes deformation and stress. The separation tensor determines where brittle meshes split. The game spreads each solve over display frames. Hit setup and solver steps share a 5.5 ms budget per frame. A single step or setup can exceed that budget, and drawing takes additional time.
+Each crowbar swing uses an effective tip mass of 1.4 kg and a speed of 7.5 m/s, about 39 joules before contact. The momentum transferred to a brittle surface depends on the mass and motion of the struck patch. The contact patch narrows for smaller panes. Frakture's adaptive finite element solver computes deformation and stress. The separation tensor determines where brittle meshes split.
+
+The game spreads each solve over display frames. Hit setup and solver steps share a 5.5 ms budget per frame. A single step or setup can exceed that budget, and drawing takes additional time. After fracture, a separate clock tracks elapsed playback time for the rigid pieces to avoid speeding them up on high refresh rate displays.
 
 During loading, the game compiles the damage shaders, warms up the solver and prepares the windshield mesh for the opening strike. It maps the smaller props to their simulation meshes during idle time. You can hit them while preparation is still underway.
 

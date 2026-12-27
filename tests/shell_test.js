@@ -20,6 +20,12 @@ function strike(name,shell,hit) {
   const expected=component?.tets.length ?? w.nTets;
   if(steps) check(component?.fixed && expected<w.nTets,'repeat ray selects an anchored remnant');
   shell.strike(hit,hit.face.normal);
+  // With a stationary patch, the largest transfer occurs when its
+  // effective mass equals the tip mass: 39.375 J * (1 + .08)^2 / 4.
+  let energy=0;
+  for(const n of w.activeNodes.subarray(0,w.nActiveNodes))
+    energy+=.5*w.mass[n]*(w.v[3*n]**2+w.v[3*n+1]**2+w.v[3*n+2]**2);
+  check(energy>0 && energy<12,name+' receives a local impulse below 12 J');
   check(sim.fracture instanceof Fracture && !sim.realtime && w.nActiveTets===expected &&
     w.activeNodes.subarray(0,w.nActiveNodes).some(n=>w.v[3*n] || w.v[3*n+1] || w.v[3*n+2]),
     name+' transfers the tool impulse to the struck FEM component');
@@ -42,6 +48,9 @@ function strike(name,shell,hit) {
   check(!shell.solving && w.nActiveTets===0 && fr.nRigid>0 && fr.nStatic>0 &&
     fr.rigids.reduce((n,b)=>n+(b?.tets.length??0),0)===w.nTets,
     name+' hands all elements to moving or anchored fragments');
+  const moving=fr.rigids.filter(b=>b&&!b.fixed);
+  check(moving.every(b=>Math.hypot(...b.vel)<5 && Math.hypot(...b.omega)<30.01),
+    name+' releases shards without excessive speed or spin');
 
   const colors=plate.skin.geometry.attributes.color.array;
   const diagnostic=plate.mesh.visible && colors.subarray(0,3*w.nNodes).every(Number.isFinite);
@@ -49,8 +58,10 @@ function strike(name,shell,hit) {
   check(diagnostic && !plate.mesh.visible && plate.skin.material===plate.finishes[0] &&
     (!shell.target || shell.target.meshes.includes(plate.skin)),
     name+' keeps the cracked surface when leaving the stress display');
-  const before=w.x.slice(0,3*w.nNodes), endSteps=stats.steps;
+  const before=w.x.slice(0,3*w.nNodes), endSteps=stats.steps, start=sim.time;
   for(let i=0;i<20;i++) shell.step(Infinity,1/60);
+  check(Math.abs(sim.time-start-20/60)<=fr.dtCoarse+1e-10,
+    name+' carries fractional rigid steps across display frames');
   const positions=plate.skin.geometry.attributes.position.array;
   check(w.nActiveTets===0 && stats.steps===endSteps &&
     before.some((v,j)=>Math.abs(w.x[j]-v)>.002) &&
@@ -93,4 +104,12 @@ vase.root.updateMatrixWorld(true);
 const ray=new Raycaster(new Vector3(-1.66,1.2,-2.95),new Vector3(0,0,-1));
 const hit=ray.intersectObjects([vase.plate.skin,vase.plate.rim])[0];
 strike('Vase on the driveway table',vase,hit);
+const {fragments:fr}=vase.sim;
+const mass=fixed=>fr.rigids.reduce((sum,b)=>sum+(b?.fixed===fixed?b.mass:0),0);
+check(fr.nRigid<100 && mass(true)>mass(false)/2,'a single blow leaves a substantial part of the vase on its base');
+for(const rate of [30,60,120,144,165,240]) {
+  const start=vase.sim.time,frames=Math.ceil(rate/5);
+  for(let i=0;i<frames;i++) vase.step(Infinity,1/rate);
+  check(Math.abs(vase.sim.time-start-frames/rate)<=fr.dtCoarse+1e-10,'debris stays within one substep of display time at '+rate+' Hz');
+}
 summary('shell_test');

@@ -3,12 +3,12 @@ import { getMaterial } from '../sim/materials.js';
 import { LaneSim } from '../sim/lane.js';
 import { Plate } from '../render/plate.js';
 import { glassMesh } from './glazing.js';
-import { strikeNodes, finishFEM } from './impulse.js';
+import { strikeNodes, finishFEM, advanceDebris, debris } from './impulse.js';
 
 // The high-frequency event takes a few milliseconds of simulation time.
 // Display it over several frames, then carry separated pieces at real speed.
 const burst=.0045;
-const fragments={dtCoarse:1/360,sleepSpeed:.115,wakeGroundSpeed:Infinity,maintainInterval:16};
+const fragments={...debris,maintainInterval:16};
 
 function display(sim,plate) {
   plate.update(sim.frame());
@@ -22,7 +22,7 @@ function display(sim,plate) {
 export function warmFracture() {
   const sim=new LaneSim({wall:{width:.38,height:.24,h:.036,thickness:.014},
     material:getMaterial('glass'),fragments});
-  strikeNodes(sim,new T.Vector3(0,.14,.007),new T.Vector3(0,0,-1),.09,18);
+  strikeNodes(sim,new T.Vector3(0,.14,.007),new T.Vector3(0,0,-1),.09);
   sim.advance(.002,Infinity);
   finishFEM(sim);
   sim.advance(.012,Infinity);
@@ -36,10 +36,14 @@ export class Shell {
     const kind=this.kind=target?.kind ?? 'ceramic';
     const vase=kind==='ceramic', lamp=kind==='lamp';
     const material=getMaterial(vase?'ceramic':'glass');
-    material.toughness*=vase ? .62 : .44;
+    // The stiff little light covers retain the full glass strength.
+    if(!lamp) material.toughness*=vase ? .62 : .6;
     const config=vase ? {wall:{shape:'vase',h:.032,thickness:.014,seed:133},world:{groundY:-.86}}
       : glassMesh(target,point);
     const sim=this.sim=new LaneSim({...config,material,fragments});
+    // Spread contact over roughly one sample spacing on the curved glass.
+    // A windshield-sized patch would load most of a small window at once.
+    this.radius=vase ? .078 : Math.min(.095,1.1*config.spacing);
     if(vase) sim.fragments.pedestalHalf=.386;
     const surface=this.surface=new T.Group();
     if(!vase) {
@@ -86,13 +90,12 @@ export class Shell {
     return body?.fixed && body.nodes.some(i=>!sim.world.clamped[i]);
   }
   strike(hit,normal) {
-    const {root,sim,plate,kind}=this;
+    const {root,sim,plate}=this;
     const p=root.worldToLocal(hit.point.clone());
     const inward=normal.clone().negate().transformDirection(root.matrixWorld.clone().invert());
     const first=this.stats.steps===0;
     const body=first ? undefined : sim.fragments.rigids[sim.fragments.nodeRigid[hit.face.a]];
-    const radius=kind==='lamp' ? .063 : kind==='ceramic' ? .078 : .118;
-    strikeNodes(sim,p,inward,radius,18,2.1,body);
+    strikeNodes(sim,p,inward,this.radius,body);
     this.solving=true;
     if(this.original) this.setView(sim.viewMode);
     this.stop=sim.time+burst;
@@ -109,9 +112,10 @@ export class Shell {
       stats.splits=sim.world.stats.splits;
       if(sim.time>=this.stop || !sim.world.nActiveTets) {
         finishFEM(sim);
+        this.debrisTime=sim.time;
         this.solving=false;
       }
-    } else sim.advance(sim.time+dt,budget);
+    } else advanceDebris(this,dt,budget);
     stats.pieces=sim.fragments.nRigid+sim.fragments.nStatic+sim.fragments.nPieces;
     display(sim,plate);
     return this.solving || (sim.time<this.until && sim.busy());
