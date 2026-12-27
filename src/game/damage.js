@@ -2,6 +2,8 @@ import * as T from '../../vendor/three/three.module.js';
 import { mulberry32 } from '../sim/rng.js';
 import { Shell, inspectProp } from './shell.js';
 import { MetalImpact } from './metal.js';
+import { Chassis } from './chassis.js';
+import { ChassisSkin } from './chassisSkin.js';
 import { PropImpact } from './props.js';
 
 const V=T.Vector3, noise=mulberry32(819);
@@ -33,8 +35,10 @@ function setView(impact,mode) {
 }
 
 export class Damage {
-  constructor(scene) {
+  constructor(scene,carParts) {
     this.china=new Shell();
+    this.chassis=new Chassis();
+    this.bodywork=new ChassisSkin(scene,carParts,this.chassis);
     this.active=new Set();
     this.impacts=new Map();
     this.mode='material';
@@ -60,7 +64,8 @@ export class Damage {
   setView(mode) {
     this.mode=mode;
     this.china.setView(mode);
-    for(const impact of this.impacts.values()) if(impact!==this.china) setView(impact,mode);
+    this.bodywork.setView(mode);
+    for(const impact of this.impacts.values()) if(impact!==this.china && !(impact instanceof MetalImpact)) setView(impact,mode);
   }
   // Prepare the actual curved mesh under the sight when inspecting intact
   // glass. The first impact reuses these nodes and starts from zero stress.
@@ -91,7 +96,8 @@ export class Damage {
     } else if(item) {
       impact=new PropImpact(target,hit,normal);
     } else {
-      impact=new MetalImpact(target,hit,normal);
+      impact=new MetalImpact(target,hit,normal,this.chassis);
+      this.active.add(this.chassis);
       for(let i=0;i<5;i++) {
         const speed=new V(jitter(),jitter(),jitter()).addScaledVector(normal,1.12).multiplyScalar(1.35);
         this.sparks.push({p:hit.point.clone(),speed,age:0,life:noise()*.06+.055});
@@ -104,7 +110,7 @@ export class Damage {
     this.active.add(impact);
     if(impact instanceof Shell) {
       if(impact.sim.viewMode!==this.mode) impact.setView(this.mode);
-    } else setView(impact,this.mode);
+    } else if(!(impact instanceof MetalImpact)) setView(impact,this.mode);
     this.setupMs=(this.setupMs??0)+performance.now()-start;
     return impact;
   }
@@ -117,6 +123,7 @@ export class Damage {
     const queue=Array.from(this.active).reverse();
     const elapsed=this.mode==='material'?dt:dt*.2;
     this.changed=false;
+    let updateCar=false;
     for(let i=0;i<queue.length;i++) {
       const impact=queue[i];
       const left=deadline-performance.now();
@@ -125,9 +132,14 @@ export class Damage {
       const wasSolving=impact.solving;
       const busy=impact.step(budget,elapsed);
       if(impact instanceof PropImpact && this.mode!=='material') inspectProp(impact,this.mode);
-      if(impact instanceof MetalImpact || wasSolving) this.changed=true;
-      if(!busy && impact instanceof MetalImpact) this.shadowDirty=true;
+      if(impact instanceof MetalImpact || impact===this.chassis) updateCar=true;
+      if(wasSolving) this.changed=true;
+      if(!busy && impact===this.chassis) this.shadowDirty=true;
       if(!busy) this.active.delete(impact);
+    }
+    if(updateCar && dt>0) {
+      this.bodywork.update(false,!this.active.has(this.chassis));
+      this.changed=true;
     }
     let n=0;
     for(const s of this.sparks) {

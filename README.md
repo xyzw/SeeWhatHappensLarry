@@ -33,6 +33,10 @@ The diagnostic views slow the impact and debris to one fifth of their usual play
 
 ![Stress and cracks on the windshield during an impact](docs/impact.png)
 
+Aim at the metal above a front wheel and press **F** for the stress view. Swing once and watch the load spread from the fender into the hood and door. The light lines trace the connected chassis mesh. Press **F** again to see where the steel yielded. A second strike loads the same deformed structure.
+
+![Peak stress across the coupe after one strike above the right front wheel](docs/chassis.png)
+
 ## Develop locally
 
 Run the following from the repository root, then open [the game](http://127.0.0.1:8091/).
@@ -58,5 +62,7 @@ During loading, the game compiles the damage shaders, warms up the solver and pr
 
 - All six windows and four light covers use curved tetrahedral shells anchored along their rims. The effective thickness is 14 mm. The vase has a separate ceramic shell anchored at its base. Striking the remaining material reactivates that component.
 - The six other possessions use coarser tetrahedral volumes with effective bulk properties. Their textured surfaces follow the deforming cells, including across newly opened cracks. Individual components and wood grain are simplified.
-- The 13 metal zones use local clamped steel patches. A rounded tool contacts the patch and the resulting elastic and plastic displacements move the panel vertices. These solves cover local dents. They omit tearing and whole-car load transfer.
+- All 13 metal zones follow one persistent 1,716-tetrahedron chassis. The floor, side rails, hood, deck, bumpers, pillars and roof share nodes. Four fixed suspension mounts support the parked car. The hollow sections use effective material properties.
+- Each metal hit also runs a 1,086-tetrahedron steel patch for the dent. The change in momentum of the tool and sheet supplies the load on the chassis. This coupling goes one way. Frame motion does not feed back into the fine contact solve. Metal can bend and yield, but cannot tear. Glass and wheels remain separate.
+- During a metal strike the HUD counts both meshes. Panel strain and frame strain show peak plastic deformation. The frame stress readout records the highest stress reached across all strikes. The heat map shows the stronger of the two signals after scaling each to its own material.
 - Tire deflation and sparks are visual effects. Separated pieces switch to rigid dynamics early to limit cost. They can intersect the car, other objects and one another. The game uses illustrative material properties, with reduced failure thresholds on glass and porcelain. See [the model notes](MODEL.md) for the underlying algorithms.

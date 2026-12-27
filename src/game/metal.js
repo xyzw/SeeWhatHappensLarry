@@ -4,9 +4,8 @@ import { buildPlate } from '../sim/platemesh.js';
 import { getMaterial } from '../sim/materials.js';
 import { CROWBAR } from './impulse.js';
 
-// A local tangent plate models the unsupported span around a strike. The
-// perimeter represents support from the rest of the car. Solve plastic flow
-// but keep the sheet continuous. There is no fracture pass for these panels.
+// A fine tangent plate resolves contact and local yielding between supports.
+// Its net support reaction loads the coarser, persistent chassis solve.
 const half=.21, thickness=.012, duration=.018, playback=.18;
 const steel=getMaterial('steel');
 const mesh=buildPlate({width:2*half,height:2*half,thickness,h:.033,seed:7});
@@ -34,7 +33,7 @@ const color=new T.Color();
 
 // Keep the same program before and after a dent. A neutral colour field
 // costs one attribute, but changing the shader at contact can stall a frame.
-export function preparePaint(object) {
+function preparePaint(object) {
   const g=object.geometry;
   if(!g.attributes.color) {
     const rgb=new Float32Array(3*g.attributes.position.count).fill(1);
@@ -46,7 +45,7 @@ export function preparePaint(object) {
   }
 }
 
-function finishFor(object) {
+export function finishFor(object) {
   let f=finishes.get(object);
   if(f) return f;
   const g=object.geometry,n=g.attributes.position.count;
@@ -58,7 +57,7 @@ function finishFor(object) {
 
 // Retain both fields across hits. A switch back from a diagnostic view
 // always derives the scuffed paint from strain, never from the colour ramp.
-function shade(f) {
+export function shade(f) {
   const {object,mode,stress,plastic}=f;
   const attr=object.geometry.attributes.color;
   object.material=mode==='material'?f.paint:diagnostic;
@@ -68,7 +67,8 @@ function shade(f) {
       attr.setXYZ(i,reflectance,reflectance,reflectance);
     } else {
       // The stress scale spans 0–20 MPa for the softened steel model.
-      const value=mode==='stress'?stress[i]/2e7:plastic[i]/steel.gamma2;
+      const local=mode==='stress'?stress[i]/2e7:plastic[i]/steel.gamma2;
+      const value=Math.max(local,f.structural?.[i]??0);
       const u=3*Math.min(1,value),k=Math.min(2,Math.floor(u));
       color.lerpColors(ramp[k],ramp[k+1],u-k).toArray(attr.array,3*i);
     }
@@ -109,7 +109,7 @@ function bind(object,point,basis) {
 }
 
 export class MetalImpact {
-  constructor(target,hit,normal) {
+  constructor(target,hit,normal,chassis) {
     const z=normal.clone().normalize();
     const x=(Math.abs(z.y)<.9?new T.Vector3(0,1,0):new T.Vector3(0,0,1)).cross(z).normalize();
     const y=new T.Vector3().crossVectors(z,x);
@@ -127,6 +127,10 @@ export class MetalImpact {
     this.stress=new Float64Array(mesh.nNodes);
     this.plastic=new Float64Array(mesh.nNodes);
     this.stats={tets:mesh.nTets,steps:0,splits:0,peakPlastic:0,peakStress:0};
+    if(chassis) {
+      this.support=chassis.connect(this.world,hit.point,basis);
+      this.stats.chassisTets=chassis.world.nTets;
+    }
   }
 
   setView(mode) {
@@ -156,7 +160,9 @@ export class MetalImpact {
     const {world,stress,plastic,target}=this;
     const {x,X}=world,d=new T.Vector3(),p=new T.Vector3();
     for(const {vertices,toObject,finish} of this.bindings) {
-      const g=finish.object.geometry,position=g.attributes.position;
+      // Keep permanent local dents separate from frame displacement.
+      // The chassis skin combines both contributions once per draw.
+      const g=finish.object.geometry,position=finish.base??g.attributes.position;
       for(const {i,a,b,c,u,v,w,transfer,last} of vertices) {
         for(let k=0;k<3;k++) d.setComponent(k,transfer*(
           u*(x[3*a+k]-X[3*a+k])+v*(x[3*b+k]-X[3*b+k])+w*(x[3*c+k]-X[3*c+k])));
@@ -168,11 +174,12 @@ export class MetalImpact {
         finish.plastic[i]=Math.max(finish.plastic[i],transfer*(u*plastic[a]+v*plastic[b]+w*plastic[c]));
         finish.stress[i]=Math.max(finish.stress[i],transfer*(u*stress[a]+v*stress[b]+w*stress[c]));
       }
+      if(finish.base) { finish.dirty=true;continue; }
       shade(finish);
       position.needsUpdate=true;
       g.computeVertexNormals();g.computeBoundingSphere();g.computeBoundingBox();
     }
-    target.bounds?.setFromObject(target.root).expandByScalar(.03);
+    if(!this.support) target.bounds?.setFromObject(target.root).expandByScalar(.03);
   }
 
   // Present the first 18 ms of contact and rebound over 180 ms. Carry
@@ -185,7 +192,10 @@ export class MetalImpact {
     const end=clock()+budgetMs;
     do {
       w.step();
-      if(w.stepCount%8===0 || w.time>=duration) this.sampleFields();
+      if(w.stepCount%8===0 || w.time>=duration) {
+        this.support?.sample(w.time>=duration);
+        this.sampleFields();
+      }
     } while(w.time<this.goal && clock()<end);
     this.stats.steps=w.stepCount;
     this.apply();

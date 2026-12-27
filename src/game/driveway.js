@@ -5,7 +5,6 @@ import { loot } from './loot.js';
 import { street } from './street.js';
 import { Damage } from './damage.js';
 import { warmFracture } from './shell.js';
-import { preparePaint } from './metal.js';
 import { prepareProp } from './props.js';
 import { Crowbar } from './bar.js';
 
@@ -57,7 +56,7 @@ export class Driveway {
     this.layout={stands,width:16,depth:11.8,centerZ:-.4,
       spawn:{x:1.92,y:1.60,z:1.68,pitch:-.26,yaw:.82}};
     this.targets=car(scene);
-    this.damage=new Damage(scene);
+    this.damage=new Damage(scene,this.targets);
     this.bar=new Crowbar(env);
     this.blockers=tables(scene,stands);
     // The dashboard and seats still obstruct a swing through broken glass.
@@ -78,7 +77,6 @@ export class Driveway {
       t.bounds=new T.Box3().setFromObject(t.root).expandByScalar(.03);
       t.meshes=[];
       t.root.traverseVisible(o=>{ if(o.isMesh) t.meshes.push(o); });
-      if(t.kind==='metal' && !t.item) t.meshes.forEach(preparePaint);
     }
     this.cast=new T.Raycaster();
     this.cast.far=8;

@@ -228,19 +228,34 @@ function inspect() {
   $('inspect').dataset.view=next;
   world.renderer.shadowMap.needsUpdate=true;
   if(next!=='material') say(next==='stress'?'Stress · Slow motion':'Fragments · Slow motion',
-    next==='stress'?'Swing to see stress rise from blue to red.':'Each piece has a color. Steel shows plastic strain.');
+    next==='stress'?'Hit a panel to see stress spread through the chassis.':'Each piece has a color. Steel shows plastic strain.');
   else say('Material view','Normal speed restored.',1.5);
 }
 function updatePhysics() {
   const {mode:view}=world.damage;
-  const preview=world.focus?.near && world.focus.target.shell;
-  const last=(view!=='material' && preview && !preview.stats.steps) ? preview : world.damage.last;
+  const target=world.focus?.near && world.focus.target;
+  const preview=target?.shell;
+  const frame=world.damage.chassis;
+  const metal=target?.kind==='metal' && !target.item;
+  let last=world.damage.last;
+  if(view!=='material') {
+    if(preview && !preview.stats.steps) last=preview;
+    else if(metal && !last?.support) last=frame;
+  }
   $('fem').hidden=!last || (view==='material' && job.seconds>showUntil);
   if($('fem').hidden) return;
-  const {tets,splits,pieces,peakPlastic}=last.stats;
-  const part=last.target.name;
-  const text=tets.toLocaleString('en-US')+' tets · '+(peakPlastic!==undefined ?
-    (peakPlastic*100).toFixed(1)+'% plastic strain' : splits+(splits===1?' split · ':' splits · ')+pieces+(pieces===1?' piece':' pieces'));
+  const {tets,splits,pieces,peakPlastic,chassisTets=0}=last.stats;
+  const part=last===frame?'Chassis':last.target.name+(chassisTets?' + chassis':'');
+  const text=(tets+chassisTets).toLocaleString('en-US')+' tets · '+(peakPlastic!==undefined ?
+    (peakPlastic*100).toFixed(1)+(chassisTets?'% panel strain':'% plastic strain') :
+    splits+(splits===1?' split · ':' splits · ')+pieces+(pieces===1?' piece':' pieces'));
+  const frameInfo=$('frameInfo');
+  frameInfo.hidden=!chassisTets;
+  if(chassisTets) {
+    const detail=view==='fragments'?'Frame strain · '+(frame.stats.peakPlastic*100).toFixed(2)+'%':
+      'Frame peak · '+(frame.stats.peakStress/1000).toFixed(1)+' kPa';
+    if(frameInfo.textContent!==detail) frameInfo.textContent=detail;
+  }
   if($('part').textContent!==part) $('part').textContent=part;
   if($('numbers').textContent!==text) $('numbers').textContent=text;
 }
