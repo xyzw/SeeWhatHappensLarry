@@ -100,7 +100,8 @@ check(left.shell.sim===initial,'a hit outside the fine zone keeps the damaged me
 const pane=car(new Scene()).find(t=>t.name==='Windshield');
 const preview=new Shell(pane,aim(pane,.25).point);
 preview.setView('stress');
-const redirected=aim(pane,.40),direct=new Shell(pane,redirected.point);
+const redirected=aim(pane,.50),direct=new Shell(pane,redirected.point);
+check(preview.stats.tets===direct.stats.tets,'the two aim points exercise equal-sized windshield meshes');
 preview.strike(redirected,redirected.face.normal);
 const {world:w}=preview.sim;
 check(preview.sim.viewMode==='stress' && preview.plate.mesh.visible &&

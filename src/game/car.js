@@ -185,7 +185,7 @@ export function car(scene) {
   const roof = group('Targa roof','metal',175);
   const front = group('Front bumper','metal',150), back = group('Rear bumper','metal',150);
   const frontGlass = group('Windshield','glass',250);
-  frontGlass.userData.focusRadius = .10;
+  frontGlass.userData.focusRadius = .14;
   const rearGlass = group('Rear windshield','glass',225);
 
   // Body stations. The wheel shoulders rise above the hood, while the

@@ -20,28 +20,35 @@ export function glassMesh(target,point) {
   const area=height*(bottom+top)*.5;
   const lamp=target.kind==='lamp';
   const spacing=Math.sqrt(area/(lamp?50:105));
+  // Refine the strike and grade back to the coarse mesh outside it. Keep
+  // the crowbar contact radius tied to the original pane spacing.
+  const impact=new Vector3().subVectors(point,origin);
+  const fx=impact.dot(along), fy=impact.dot(up);
+  const radius=target.root.userData.focusRadius;
+  const focus=radius && {aim:[fx,fy],radius,outer:1.42*spacing};
+  const h=focus ? .48*spacing : spacing;
+  const scale=focus ? focusedScale(h,focus,.28)
+    : (x,y)=>Math.min(1.42,1+.10*Math.hypot(x-fx,y-fy)/spacing);
+  if(!focus) scale.max=1.42;
+
   // Space rim nodes on light covers slightly farther apart to preserve
   // a mobile interior across the narrowest strip of glass.
   const rimSpacing=lamp?1.14*spacing:spacing;
   for(let j=0;j<4;j++) {
     const [x,y]=corners[j], [a,b]=corners[(j+1)%4];
-    const count=Math.max(1,Math.round(Math.hypot(a-x,b-y)/rimSpacing));
-    for(let i=0;i<count;i++) fixed.push(x+(a-x)*i/count,y+(b-y)*i/count);
+    const length=Math.hypot(a-x,b-y);
+    const count=Math.max(1,Math.round(length/rimSpacing));
+    for(let i=0;i<count;i++) {
+      fixed.push(x+(a-x)*i/count,y+(b-y)*i/count);
+      // Split long rim edges near a strike to avoid thin boundary tets.
+      if(focus) {
+        const t=(i+.5)/count, mx=x+(a-x)*t, my=y+(b-y)*t;
+        if(length/count>1.5*h*scale(mx,my)) fixed.push(mx,my);
+      }
+    }
   }
 
-  // Grade the node spacing toward the blow. The perimeter already follows
-  // the four exact edges, so discard off-pane points and reserve clearance
-  // along both slanted pillars to keep the boundary cells well shaped.
-  const impact=new Vector3().subVectors(point,origin);
-  const fx=impact.dot(along), fy=impact.dot(up);
-  // Use Frakture's focused plate sampler in the windshield's local plane.
-  // Keep the fixed rim and physical contact footprint at their original size.
-  const radius=target.root.userData.focusRadius;
-  const focus=radius && {aim:[fx,fy],radius,outer:1.42*spacing};
-  const h=focus ? .75*spacing : spacing;
-  const scale=focus ? focusedScale(h,focus,.18)
-    : (x,y)=>Math.min(1.42,1+.10*Math.hypot(x-fx,y-fy)/spacing);
-  if(!focus) scale.max=1.42;
+  // Reserve clearance along both slanted pillars and the two parallel edges.
   const clearance=(x,y)=>{
     const v=y/height, dx=x-skew*v;
     return Math.min(y,height-y,dx/Math.hypot(1,skew/height),
