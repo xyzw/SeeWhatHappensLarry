@@ -1,4 +1,4 @@
-# See What Happens, Larry!
+# See What Happens, Larry?
 
 **[Play in your browser](https://xyzw.github.io/SeeWhatHappensLarry/)** · [Download the offline game](https://github.com/xyzw/SeeWhatHappensLarry/raw/refs/heads/main/dist/SeeWhatHappensLarry.html)
 
