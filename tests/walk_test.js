@@ -121,4 +121,22 @@ canvas.emit('click', {button:0});
 check(!down('Space').stopped && shots === 5 && canvas.style.touchAction === 'auto' &&
   [win,doc,canvas,guide].every(t => [...t.events.values()].every(list => !list.size)),
   'dispose restores canvas behavior and removes all listeners');
+// The driveway uses rectangular obstacles and is longer behind the car.
+const lot={width:16,depth:11.8,centerZ:-.4,stands:[{x:0,z:0,hx:2.3,hz:.965}],
+  spawn:{x:1.95,y:1.55,z:2.33,pitch:-.3,yaw:0}};
+let strikes=0, paused=true;
+const repo=new WalkControls(canvas,camera,lot,{strike:()=>strikes++,paused:()=>paused});
+down('Space');
+down('KeyW');
+repo.update(.25);
+check(!strikes && p.z===lot.spawn.z,'the job menu blocks strikes and movement');
+paused=false;
+down('Space');
+down('KeyW');
+for(let i=0;i<8;i++) repo.update(.2);
+check(strikes===1 && Math.abs(p.z-1.185)<1e-6,'a swing fires once and the long side of the car blocks walking');
+down('KeyD');
+for(let i=0;i<28;i++) repo.update(.2);
+check(Math.abs(p.z+6.08)<1e-6 && Math.abs(p.x-7.78)<1e-6,'sliding past the fender reaches both off-center edges');
+repo.dispose();
 summary('walk_test');

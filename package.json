@@ -1,9 +1,9 @@
 {
-  "name": "frakture",
+  "name": "seewhathappenslarry",
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "python3 -m http.server 8046 --bind 127.0.0.1",
+    "start": "python3 -m http.server 8091 --bind 127.0.0.1",
     "build": "python3 tools/standalone.py",
     "benchmark": "node tools/benchmark.mjs",
     "test": "node --test --test-concurrency=1 tests/*_test.js"

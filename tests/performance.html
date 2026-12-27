@@ -65,7 +65,7 @@ async function run(shape,material,drop,pair=false) {
 }
 
 try {
-  app.src=location.search==='?offline'?'../dist/frakture.html':'../index.html';
+  app.src=location.search==='?offline'?'../dist/frakture.html':'../lab.html';
   await ready();
   const gl=el('scene').getContext('webgl2'), info=gl.getExtension('WEBGL_debug_renderer_info');
   log.textContent=innerWidth+' × '+innerHeight+' · 10 mm · 1× · '+(info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):'WebGL 2')+

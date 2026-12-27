@@ -36,7 +36,7 @@
   };
 
   try {
-    app.src = location.search === '?offline' ? '../dist/frakture.html' : '../index.html';
+    app.src = location.search === '?offline' ? '../dist/frakture.html' : '../lab.html';
     await until(ready);
     check(el('scene').width > 0 && !el('fire').disabled, 'Scene is ready');
     check(el('integration').value==='realtime' && el('resolution').value==='10' && +el('speed').value===1,

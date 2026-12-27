@@ -51,14 +51,14 @@ export class WalkControls {
       if (this.dragged) { this.dragged = false; return; }
       // Lock is optional. A rejected request must never swallow the shot.
       if (!this.locked && (e.pointerType || this.pointerType) !== 'touch') this.lock();
-      actions.throwBall?.();
+      (actions.strike ?? actions.throwBall)?.();
     });
     for (const name of ['wheel','contextmenu','dblclick']) {
       on(canvas, name, e => { e.stopImmediatePropagation(); e.preventDefault(); });
     }
   }
 
-  _paused() { return this.disposed || this.doc.hidden || this.guide?.open; }
+  _paused() { return this.disposed || this.doc.hidden || this.guide?.open || this.actions.paused?.(); }
 
   _key(e, down) {
     const code = e.code;
@@ -73,7 +73,7 @@ export class WalkControls {
     e.preventDefault();
     if (!down || e.repeat) return;
     if (code === 'Escape') this.release();
-    else if (code === 'Space') this.actions.throwBall?.();
+    else if (code === 'Space') (this.actions.strike ?? this.actions.throwBall)?.();
     else if (code === 'KeyR') this.actions.reset?.();
     else if (KEYS.has(code)) this.keys.add(code);
   }
@@ -202,20 +202,22 @@ export class WalkControls {
   }
 
   _walk(dx, dz) {
-    const { width, depth, stands } = this.layout, p = this.camera.position;
+    const { width, depth, stands, centerZ = 0 } = this.layout, p = this.camera.position;
     let x = clamp(p.x + dx, width / 2 - RADIUS);
-    let z = clamp(p.z + dz, depth / 2 - RADIUS);
+    let z = centerZ + clamp(p.z + dz - centerZ, depth / 2 - RADIUS);
     for (const stand of stands) {
-      const h = stand.half + RADIUS;
-      if (p.z <= stand.z - h || p.z >= stand.z + h) continue;
-      if (p.x <= stand.x - h) x = Math.min(x, stand.x - h);
-      if (p.x >= stand.x + h) x = Math.max(x, stand.x + h);
+      const hx = (stand.hx ?? stand.half) + RADIUS;
+      const hz = (stand.hz ?? stand.half) + RADIUS;
+      if (p.z <= stand.z - hz || p.z >= stand.z + hz) continue;
+      if (p.x <= stand.x - hx) x = Math.min(x, stand.x - hx);
+      if (p.x >= stand.x + hx) x = Math.max(x, stand.x + hx);
     }
     for (const stand of stands) {
-      const h = stand.half + RADIUS;
-      if (x <= stand.x - h || x >= stand.x + h) continue;
-      if (p.z <= stand.z - h) z = Math.min(z, stand.z - h);
-      if (p.z >= stand.z + h) z = Math.max(z, stand.z + h);
+      const hx = (stand.hx ?? stand.half) + RADIUS;
+      const hz = (stand.hz ?? stand.half) + RADIUS;
+      if (x <= stand.x - hx || x >= stand.x + hx) continue;
+      if (p.z <= stand.z - hz) z = Math.min(z, stand.z - hz);
+      if (p.z >= stand.z + hz) z = Math.max(z, stand.z + hz);
     }
     if (x !== p.x + dx) this.vx = 0;
     if (z !== p.z + dz) this.vz = 0;
