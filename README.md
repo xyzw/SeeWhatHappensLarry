@@ -1,8 +1,10 @@
 # See What Happens, Larry!
 
-A single-player, first-person repo game forked locally from [Frakture](FRAKTURE.md). The demo is one original job on a fictional Los Angeles block at sundown. Your starting tool is a crowbar.
+**[Play in your browser](https://xyzw.github.io/SeeWhatHappensLarry/)** · [Download the offline game](https://github.com/xyzw/SeeWhatHappensLarry/raw/refs/heads/main/dist/SeeWhatHappensLarry.html)
 
-**Open [dist/SeeWhatHappensLarry.html](dist/SeeWhatHappensLarry.html) in a WebGL 2 browser.** The portable edition runs offline. The game uses local code, procedural models and synthesized impact sounds.
+A single-player, first-person repo game built on [Frakture](FRAKTURE.md). The demo is one original job on a fictional Los Angeles block at sundown. Your starting tool is a crowbar.
+
+The game requires a WebGL 2 browser. To play offline, open the downloaded HTML file. It includes the code, procedural models and synthesized impact sounds.
 
 ![The first-person view of the coupe and driveway tables](docs/driveway.png)
 
