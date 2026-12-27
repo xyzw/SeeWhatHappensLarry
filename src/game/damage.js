@@ -1,7 +1,8 @@
 import * as T from '../../vendor/three/three.module.js';
 import { mulberry32 } from '../sim/rng.js';
 import { Shell, inspectProp } from './shell.js';
-import { MetalImpact } from './metal.js';
+import { MetalImpact, preparePanel } from './metal.js';
+import { DEFAULT_DETAIL } from './detail.js';
 import { Chassis } from './chassis.js';
 import { ChassisSkin } from './chassisSkin.js';
 import { PropImpact } from './props.js';
@@ -35,8 +36,10 @@ function setView(impact,mode) {
 }
 
 export class Damage {
-  constructor(scene,carParts) {
-    this.china=new Shell();
+  constructor(scene,carParts,detail=DEFAULT_DETAIL) {
+    this.detail=detail;
+    preparePanel(detail);
+    this.china=new Shell(null,null,detail);
     this.chassis=new Chassis();
     this.bodywork=new ChassisSkin(scene,carParts,this.chassis);
     this.active=new Set();
@@ -47,11 +50,24 @@ export class Damage {
     scene.add(this.flares);
     this.sparks=[];
   }
+  setDetail(detail,targets) {
+    this.detail=detail;
+    this.changed=true;
+    preparePanel(detail);
+    for(const t of targets) {
+      if(t.kind==='ceramic' && t.item?.state==='display') {
+        this.china.remesh(detail);
+        t.bounds.setFromObject(t.root).expandByScalar(.03);
+      } else if(t.kind==='glass' || t.kind==='lamp') {
+        (t.shell ?? t.preparedPane)?.remesh(detail);
+      }
+    }
+  }
   // A staged pane stays detached. Only reuse its graded mesh when the
   // blow lands at the prepared point. Hits elsewhere retain local refinement.
   preparePane({target,hit}) {
     if(target.shell || !['glass','lamp'].includes(target.kind)) return;
-    if(!target.preparedPane) target.preparedPane=new Shell(target,hit.point);
+    if(!target.preparedPane) target.preparedPane=new Shell(target,hit.point,this.detail);
     return target.preparedPane;
   }
   pane(target,hit) {
@@ -59,7 +75,7 @@ export class Damage {
     const prepared=target.preparedPane;
     target.preparedPane=null;
     return prepared && prepared.focus.distanceToSquared(hit.point)<.0004 ?
-      prepared : new Shell(target,hit.point);
+      prepared : new Shell(target,hit.point,this.detail);
   }
   setView(mode) {
     this.mode=mode;
@@ -94,9 +110,9 @@ export class Damage {
       target.shell=impact;
       impact.strike(hit,normal);
     } else if(item) {
-      impact=new PropImpact(target,hit,normal);
+      impact=new PropImpact(target,hit,normal,this.detail);
     } else {
-      impact=new MetalImpact(target,hit,normal,this.chassis);
+      impact=new MetalImpact(target,hit,normal,this.chassis,this.detail);
       this.active.add(this.chassis);
       for(let i=0;i<5;i++) {
         const speed=new V(jitter(),jitter(),jitter()).addScaledVector(normal,1.12).multiplyScalar(1.35);

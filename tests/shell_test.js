@@ -111,6 +111,9 @@ check(preview.sim.viewMode==='stress' && preview.plate.mesh.visible &&
   'moving off the inspected spot refines at contact with no spurious crack edges');
 check(preview.radius===.095 && w.bodies[0].addedMass<=w.bodies[0].mass*.02*preview.sim.cfg.mesh.massBudgetFraction,
   'refinement preserves the crowbar footprint and limits mass scaling to the fine patch');
+preview.remesh(0);
+check(preview.sim.world===w && preview.solving && preview.stats.steps===0,
+  'changing detail between contact and the first solve step preserves the pending impulse');
 
 for(const lamp of parts.filter(t=>t.kind==='lamp')) {
   const hit=aim(lamp,.30);

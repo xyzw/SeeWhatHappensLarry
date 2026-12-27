@@ -3,10 +3,11 @@ import { delaunay, focusedScale, poissonDisk } from '../sim/delaunay.js';
 import { focusedAreaFraction } from '../sim/platemesh.js';
 import { prismMesh } from '../sim/prisms.js';
 import { mulberry32 } from '../sim/rng.js';
+import { DEFAULT_DETAIL, DETAILS } from './detail.js';
 
 // Unroll the panel to a trapezoid measured in metres. Uniform UV samples
 // would squeeze the quarter window's columns together at its narrow tip.
-export function glassMesh(target,point) {
+export function glassMesh(target,point,detail=DEFAULT_DETAIL) {
   const surface=target.root.userData.glassSurface;
   const at=(u,v)=>new Vector3(...surface(u,v));
   const origin=at(0,0), base=at(1,0).sub(origin), left=at(0,1), right=at(1,1);
@@ -19,7 +20,8 @@ export function glassMesh(target,point) {
   const fixed=[];
   const area=height*(bottom+top)*.5;
   const lamp=target.kind==='lamp';
-  const spacing=Math.sqrt(area/(lamp?50:105));
+  const baseSpacing=Math.sqrt(area/(lamp?50:105));
+  const spacing=baseSpacing*DETAILS[detail].spacing;
   // Refine the strike and grade back to the coarse mesh outside it. Keep
   // the crowbar contact radius tied to the original pane spacing.
   const impact=new Vector3().subVectors(point,origin);
@@ -81,5 +83,5 @@ export function glassMesh(target,point) {
   // Boundary columns precede the interior samples. Clamp both faces to
   // the frame, leaving the interior free to bend and tear on impact.
   const clamp=(x,y,z,node)=>node<2*rim;
-  return {mesh,clamp,spacing};
+  return {mesh,clamp,spacing:baseSpacing};
 }

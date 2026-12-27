@@ -3,6 +3,7 @@ import { LaneSim } from '../sim/lane.js';
 import { buildPlate } from '../sim/platemesh.js';
 import { getMaterial } from '../sim/materials.js';
 import { strikeNodes, finishFEM, advanceDebris, debris } from './impulse.js';
+import { DEFAULT_DETAIL, DETAILS } from './detail.js';
 
 // Equivalent bulk properties for the cabinet and its contents. Preserve
 // the mass of the hollow assembly and scale stiffness with its density.
@@ -14,7 +15,7 @@ const construction={
   amp:['ceramic',10,.002], tv:['glass',15,.0013],
 };
 
-function assembly(root,id) {
+function assembly(root,id,detail) {
   const bounds=new T.Box3(),tmp=new T.Box3();
   for(const {geometry} of root.children) {
     bounds.union(geometry.boundingBox ?? tmp.setFromBufferAttribute(geometry.attributes.position));
@@ -22,8 +23,11 @@ function assembly(root,id) {
   const {x:width,y:height,z:depth}=bounds.getSize(new T.Vector3());
   // For the guitar, the stand extends far beyond the actual soundboard.
   const thickness=id==='guitar' ? .079 : depth;
-  const h=Math.sqrt(width*height/(id==='guitar'?58:32));
-  const layers=id==='guitar'?1:Math.max(1,Math.min(4,Math.round(depth/(h*1.1))));
+  // Refine in the plane of the cabinet. Keep the through-depth layers
+  // and the physical footprint of the blow independent of mesh detail.
+  const spacing=Math.sqrt(width*height/(id==='guitar'?58:32));
+  const layers=id==='guitar'?1:Math.max(1,Math.min(4,Math.round(depth/(spacing*1.1))));
+  const h=spacing*DETAILS[detail].spacing;
   const mesh=buildPlate({width:width+.0001,height:height+.0001,h,layers,thickness,seed:203});
   if(id==='guitar') {
     for(let i=0;i<mesh.X.length;i+=3) {
@@ -41,7 +45,7 @@ function assembly(root,id) {
   material.density=mass/(width*height*thickness*(id==='guitar' ? .69 : 1));
   material.young=material.density*160**2;
   material.toughness=material.young*strength;
-  return {mesh,material,h};
+  return {mesh,material,radius:1.62*spacing};
 }
 
 // Each fracture cell consists of the three tetrahedra of one triangular
@@ -149,13 +153,13 @@ function* bind(skins,cells,thickness) {
 }
 
 // The mesh and the mapping from its fracture cells to the painted skin
-// depend only on local geometry. Keep the clipped buffers detached until
+// depend on local geometry and detail. Keep the clipped buffers detached until
 // the player actually strikes the object. A pickup never needs an impact.
 const pending=new WeakMap();
-function planFor(target) {
-  return pending.get(target) ?? {
-    ...assembly(target.root,target.item.id),skins:target.root.children.slice()
-  };
+function planFor(target,detail) {
+  const plan=pending.get(target);
+  if(plan?.detail===detail) return plan;
+  return {detail,...assembly(target.root,target.item.id,detail),skins:target.root.children.slice()};
 }
 
 function initialize(plan) {
@@ -168,9 +172,9 @@ function initialize(plan) {
   plan.binding=bind(skins,plan.cells,mesh.X[5]-mesh.X[2]);
 }
 
-export function* prepareProp(target) {
+export function* prepareProp(target,detail=DEFAULT_DETAIL) {
   if(!construction[target.item?.id] || (target.item.state && target.item.state!=='display')) return;
-  const plan=planFor(target);
+  const plan=planFor(target,detail);
   pending.set(target,plan);
   yield;
   if(pending.get(target)!==plan) return;
@@ -192,13 +196,13 @@ export function cancelProp(target) {
 }
 
 export class PropImpact {
-  constructor(target,hit,normal) {
+  constructor(target,hit,normal,detail=DEFAULT_DETAIL) {
     const {root}=target;
     this.target=target;
-    const plan=planFor(target);
+    const plan=planFor(target,detail);
     pending.delete(target);
     initialize(plan);
-    const {sim,mesh,h,skins,cells,binding,bound}=plan;
+    const {sim,mesh,radius,skins,cells,binding,bound}=plan;
     this.sim=sim;
     this.skins=skins;
     this.cells=cells;
@@ -212,7 +216,7 @@ export class PropImpact {
     const elevation=root.matrixWorld.elements[13];
     sim.world.groundY=-elevation;
     if(elevation>0) sim.fragments.pedestalHalf=.386;
-    strikeNodes(sim,point,direction,1.62*h);
+    strikeNodes(sim,point,direction,radius);
     this.stats={tets:mesh.nTets,steps:0,splits:0,pieces:1};
     for(const skin of this.skins) skin.castShadow=false;
   }

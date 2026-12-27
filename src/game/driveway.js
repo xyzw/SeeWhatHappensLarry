@@ -40,7 +40,7 @@ function tables(scene,stands) {
 }
 
 export class Driveway {
-  constructor(canvas,job) {
+  constructor(canvas,job,detail) {
     const renderer=this.renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
     renderer.shadowMap.enabled=true;
     renderer.shadowMap.type=T.PCFShadowMap;
@@ -56,7 +56,7 @@ export class Driveway {
     this.layout={stands,width:16,depth:11.8,centerZ:-.4,
       spawn:{x:1.92,y:1.60,z:1.68,pitch:-.26,yaw:.82}};
     this.targets=car(scene);
-    this.damage=new Damage(scene,this.targets);
+    this.damage=new Damage(scene,this.targets,detail);
     this.bar=new Crowbar(env);
     this.blockers=tables(scene,stands);
     // The dashboard and seats still obstruct a swing through broken glass.
@@ -102,20 +102,32 @@ export class Driveway {
       shaders.push(renderer.compileAsync(diagnostic,camera,scene));
     }
     warmFracture();
+    this.prepareProps(true);
+    await Promise.all(shaders);
+  }
+
+  setDetail(detail) {
+    if(this.damage.detail===detail) return;
+    this.damage.setDetail(detail,this.targets);
+    this.prepareProps(false);
+    this.renderer.shadowMap.needsUpdate=true;
+  }
+
+  prepareProps(loading) {
     // Initialize the small volumes while the GPU compiles. Break up the
     // more expensive clipping into idle slices. A hit can take over at any
     // point without waiting for this background work to finish.
-    const queue=[];
-    for(const t of targets) {
-      if(!t.item || t.kind==='ceramic') continue;
-      const work=prepareProp(t);
+    const queue=this.propQueue=[];
+    for(const t of this.targets) {
+      if(t.item?.state!=='display' || t.kind==='ceramic') continue;
+      const work=prepareProp(t,this.damage.detail);
       work.next();
-      work.next();
+      if(loading) work.next();
       queue.push({t,work});
     }
-    await Promise.all(shaders);
     const schedule=window.requestIdleCallback?.bind(window) ?? (fn=>setTimeout(fn,16));
-    function advance(deadline) {
+    const advance=deadline=>{
+      if(queue!==this.propQueue) return;
       const allowance=Math.min(3,deadline?.timeRemaining() ?? 2);
       const stop=performance.now()+allowance;
       while(queue.length && performance.now()<stop) {
@@ -123,7 +135,7 @@ export class Driveway {
         if(t.item.state!=='display' || work.next().done) queue.shift();
       }
       if(queue.length) schedule(advance);
-    }
+    };
     schedule(advance);
   }
 

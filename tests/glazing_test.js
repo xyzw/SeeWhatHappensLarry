@@ -1,6 +1,7 @@
 import { Raycaster, Scene, Triangle, Vector3 } from '../vendor/three/three.module.js';
 import { car } from '../src/game/car.js';
 import { glassMesh } from '../src/game/glazing.js';
+import { DETAILS } from '../src/game/detail.js';
 import { meshStats } from '../src/sim/platemesh.js';
 import { check, summary } from './harness.js';
 
@@ -27,6 +28,11 @@ for(const u of [.25,.5,.75]) {
 check(panes.length===6,'the coupe has six individually meshed panes');
 check(lamps.length===4,'four light covers share the curved glass mesh path');
 for(const t of [...panes,...lamps]) {
+  const centre=new Vector3(...t.root.userData.glassSurface(.5,.5));
+  const levels=DETAILS.map((_,i)=>glassMesh(t,centre,i));
+  check(levels.every(({mesh,spacing},i)=>spacing===levels[0].spacing &&
+    (i===0 || mesh.nTets>levels[i-1].mesh.nTets) && meshStats(mesh).minAltitude>.008),
+    t.name+' gains well-shaped elements at every level with the same physical contact area');
   const geom=t.root.children[0].geometry;
   const faces=[];
   let area=0;

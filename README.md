@@ -27,6 +27,14 @@ Smashing a valuable puts pressure on Larry and destroys its full resale value. T
 | Pause or restart | P or Esc | Pause |
 | Toggle sound | M | Speaker |
 
+## Adjust mesh detail
+
+Use **Mesh detail** on the title screen or press **P** to adjust it during a job. The five settings run from **Low** to **Max**. **High** is the default. Your browser remembers the setting when local storage is available.
+
+The slider changes the simulation meshes for intact glass, valuables and new metal dents. The chassis keeps its original mesh, and objects that have already fractured keep their cracks. To try a different setting on the same intact windshield, select it and choose **Restart job**.
+
+The opening windshield uses 798 tetrahedra on Low, 1,329 on High and 1,983 on Max. Finer meshes take more time to simulate, especially on the vase.
+
 ## Watch an impact
 
 Start a job and leave the sight on the windshield. Press **F** to inspect its tetrahedral mesh, then swing. Stress spreads through the glass before the cracks open. Press **F** again to distinguish the separated pieces and once more to return to normal speed. The finite element solver runs in all three views.
@@ -66,6 +74,6 @@ During loading, the game compiles the damage shaders, warms up the solver and pr
 - The front windshield uses Frakture's focused adaptive FEM mesh. Within 14 cm of the first hit, the sampler uses about half the usual spacing. Spacing increases with distance, and a strike near the frame also refines that section of the rim. Only the fine patch contributes to the mass scaling budget. Later swings keep the existing mesh and cracks.
 - The six other possessions use coarser tetrahedral volumes with effective bulk properties. Their textured surfaces follow the deforming cells, including across newly opened cracks. Individual components and wood grain are simplified.
 - All 13 metal zones follow one persistent 1,716-tetrahedron chassis. The floor, side rails, hood, deck, bumpers, pillars and roof share nodes. Four fixed suspension mounts support the parked car. The hollow sections use effective material properties.
-- Each metal hit also runs a 1,086-tetrahedron steel patch for the dent. The change in momentum of the tool and sheet supplies the load on the chassis. This coupling goes one way. Frame motion does not feed back into the fine contact solve. Metal can bend and yield, but cannot tear. Glass and wheels remain separate.
+- Each metal hit also runs a steel patch for the dent, with 1,086 tetrahedra on High. The change in momentum of the tool and sheet supplies the load on the chassis. This coupling goes one way. Frame motion does not feed back into the fine contact solve. Metal can bend and yield, but cannot tear. Glass and wheels remain separate.
 - During a metal strike the HUD counts both meshes. Panel strain and frame strain show peak plastic deformation. The frame stress readout records the highest stress reached across all strikes. The heat map shows the stronger of the two signals after scaling each to its own material.
 - Tire deflation and sparks are visual effects. Separated pieces switch to rigid dynamics early to limit cost. They can intersect the car, other objects and one another. The game uses illustrative material properties, with reduced failure thresholds on glass and porcelain. See [the model notes](MODEL.md) for the underlying algorithms.

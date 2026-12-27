@@ -3,6 +3,7 @@ import { getMaterial } from '../sim/materials.js';
 import { LaneSim } from '../sim/lane.js';
 import { Plate } from '../render/plate.js';
 import { glassMesh } from './glazing.js';
+import { DEFAULT_DETAIL, DETAILS } from './detail.js';
 import { strikeNodes, finishFEM, advanceDebris, debris } from './impulse.js';
 
 // The high-frequency event takes a few milliseconds of simulation time.
@@ -14,7 +15,10 @@ function display(sim,plate) {
   plate.update(sim.frame());
   plate.mesh.visible=sim.viewMode==='stress';
   // Raycasting uses Three's cached bounds, which change after every split.
-  for(const mesh of [plate.skin,plate.rim]) mesh.geometry.boundingSphere=null;
+  for(const mesh of [plate.skin,plate.rim]) {
+    mesh.geometry.boundingSphere=null;
+    mesh.geometry.boundingBox=null;
+  }
 }
 
 // Exercise the same force, fracture and rigid handoff code during loading
@@ -30,26 +34,19 @@ export function warmFracture() {
 }
 
 export class Shell {
-  constructor(target,point) {
+  constructor(target,point,detail=DEFAULT_DETAIL) {
     this.root=target?.root ?? new T.Group();
     this.target=target;
     const kind=this.kind=target?.kind ?? 'ceramic';
     const vase=kind==='ceramic', lamp=kind==='lamp';
-    const material=getMaterial(vase?'ceramic':'glass');
+    const material=this.material=getMaterial(vase?'ceramic':'glass');
     // The stiff little light covers retain the full glass strength.
     if(!lamp) material.toughness*=vase ? .62 : .6;
-    const config=vase ? {wall:{shape:'vase',h:.032,thickness:.014,seed:133},world:{groundY:-.86}}
-      : glassMesh(target,point);
-    const sim=this.sim=new LaneSim({...config,material,fragments});
-    // Scale contact with the original pane size, independent of refinement.
-    this.radius=vase ? .078 : Math.min(.095,1.1*config.spacing);
-    if(vase) sim.fragments.pedestalHalf=.386;
     const surface=this.surface=new T.Group();
     if(!vase) {
       // The new surface follows the same curved boundaries as the car.
       // Keep the rim in place so the player can hit it again.
       this.original=target.meshes ?? this.root.children.slice();
-      this.focus=point.clone();
     } else this.root.add(surface);
     const plate=this.plate=new Plate(surface,material);
     plate.mesh.material.opacity=.25;
@@ -62,10 +59,27 @@ export class Shell {
         transparent:true,opacity:lamp ? .85 : .65,side:T.FrontSide,envMapIntensity:1.5});
       this.contactFaces=[plate.skin,plate.rim];
     }
-    this.stats={tets:sim.world.nTets,steps:0,splits:0,pieces:1};
+    this.stats={tets:0,steps:0,splits:0,pieces:1};
     this.solving=false;
-    display(sim,plate);
+    this.remesh(detail,point);
     surface.updateWorldMatrix(true,true);
+  }
+  // Keep the same scene objects and raycast targets when changing detail.
+  // A pending impulse already owns the mesh, even before its first step.
+  remesh(detail,point=this.focus) {
+    if(this.solving || this.stats.steps) return;
+    const vase=this.kind==='ceramic';
+    const config=vase ? {wall:{shape:'vase',h:.032*DETAILS[detail].spacing,thickness:.014,seed:133},world:{groundY:-.86}}
+      : glassMesh(this.target,point,detail);
+    const sim=new LaneSim({...config,material:this.material,fragments});
+    sim.viewMode=this.sim?.viewMode ?? 'material';
+    if(vase) sim.fragments.pedestalHalf=.386;
+    else this.focus=point.clone();
+    this.detail=detail;
+    this.sim=sim;
+    this.radius=vase ? .078 : Math.min(.095,1.1*config.spacing);
+    this.stats.tets=sim.world.nTets;
+    display(sim,this.plate);
   }
   setView(mode) {
     if(this.original) {
@@ -97,11 +111,7 @@ export class Shell {
     // Recenter only at contact, never while aiming or after any damage.
     if(first && !this.solving && root.userData.focusRadius &&
         this.focus.distanceToSquared(hit.point)>.0004) {
-      const {cfg,viewMode}=this.sim;
-      this.sim=new LaneSim({...cfg,...glassMesh(this.target,hit.point)});
-      this.sim.viewMode=viewMode;
-      this.focus.copy(hit.point);
-      this.stats.tets=this.sim.world.nTets;
+      this.remesh(this.detail,hit.point);
     }
     const {sim}=this;
     const body=first ? undefined : sim.fragments.rigids[sim.fragments.nodeRigid[hit.face.a]];

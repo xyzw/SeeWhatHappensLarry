@@ -1,6 +1,7 @@
 import * as T from '../vendor/three/three.module.js';
 import { car } from '../src/game/car.js';
-import { MetalImpact } from '../src/game/metal.js';
+import { MetalImpact, preparePanel } from '../src/game/metal.js';
+import { DEFAULT_DETAIL, DETAILS } from '../src/game/detail.js';
 import { check, summary } from './harness.js';
 
 const scene=new T.Scene(),panels=car(scene).filter(t=>t.kind==='metal');
@@ -40,7 +41,7 @@ function flatPanel() {
   root.position.set(-2,.6,.8);
   root.rotation.y=-Math.PI/2;
   root.updateMatrixWorld();
-  const sample=()=>new MetalImpact({root},{point:root.position},new T.Vector3(-1,0,0));
+  const sample=detail=>new MetalImpact({root},{point:root.position},new T.Vector3(-1,0,0),null,detail);
   return {root,sample};
 }
 
@@ -78,4 +79,26 @@ stationary.world.balls[0].vel.fill(0);
 stationary.step(Infinity);
 check(stationary.stats.peakPlastic===0 && Math.abs(held.root.geometry.attributes.position.getZ(middle))<1e-8,
   'removing the tool velocity removes the dent');
+
+// Leave all five hits in flight while switching levels, then resume them.
+const hits=[];
+for(let level=0;level<DETAILS.length;level++) {
+  preparePanel(level);
+  const sheet=flatPanel(),dent=sheet.sample(level);
+  dent.step(Infinity,.045);
+  hits.push({dent,position:sheet.root.geometry.attributes.position});
+}
+check(hits[DEFAULT_DETAIL].dent.stats.tets===impact.stats.tets && hits.every(({dent},i)=>
+  !i || dent.stats.tets>hits[i-1].dent.stats.tets),
+  'each higher mesh setting refines the local steel solve and the middle level matches the default');
+for(const {dent,position} of hits) {
+  dent.step(Infinity);
+  const depth=-position.getZ(middle);
+  check(depth>.012 && depth<.03 && dent.world.balls[0].vel[2]>0 && dent.stats.peakPlastic>.1 &&
+    position.getZ(0)===0 && position.array.every(Number.isFinite),
+    dent.stats.tets+' steel tets preserve local yielding and rebound across detail changes');
+}
+const fresh=flatPanel().sample(0);
+check(fresh.world!==hits[0].dent.world && fresh.world.time===0 && fresh.world.ep.every(v=>v===0),
+  'returning to a cached mesh starts with unstressed steel');
 summary('metal_test');

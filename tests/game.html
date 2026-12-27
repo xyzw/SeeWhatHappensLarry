@@ -11,6 +11,7 @@
 import { Driveway } from '../src/game/driveway.js';
 import { Job } from '../src/game/job.js';
 import { WalkControls } from '../src/ui/walk.js';
+import { DEFAULT_DETAIL, DETAILS } from '../src/game/detail.js';
 
 const log=document.querySelector('pre');
 const canvas=document.querySelector('canvas');
@@ -54,11 +55,20 @@ try {
   check(ready && !ready.surface.parent && !ready.stats.steps && !damage.active.size &&
     !job.pressure && job.stock.every(t=>t.state==='display'),'Preparation leaves the driveway intact');
   const programs=yard.renderer.info.programs.length;
+  const defaultCount=ready.stats.tets;
+  yard.setDetail(0);
+  check(ready.stats.tets<defaultCount && !ready.surface.parent,'Changing detail updates the staged opening mesh');
   damage.setView('stress');
   damage.inspect(yard.focus);
   const pane=yard.focus.target.shell;
   check(pane===ready,'Opening view reuses the prepared windshield');
   check(pane.plate.mesh.visible && !pane.sim.realtime && pane.stats.steps===0,'Stress view exposes the live, unloaded FEM mesh');
+  const compactVase=damage.china.stats.tets;
+  yard.setDetail(DETAILS.length-1);
+  check(pane.stats.tets>defaultCount && pane.plate.mesh.visible && pane.sim.viewMode==='stress' &&
+    damage.china.stats.tets>compactVase && !damage.active.size,'Changing detail refines intact glass and the vase in stress view');
+  yard.setDetail(DEFAULT_DETAIL);
+  check(pane.stats.tets===defaultCount,'Returning to the default restores the original windshield resolution');
   hit(yard.aim());
   check(pane.stats.splits>0 && pane.stats.pieces>1 && pane.sim.world.lastFemStep>0,'Windshield fractures through the finite element solver');
   check(pane.plate.skin.geometry.attributes.color.count>0,'Stress is mapped to the render surface');
@@ -79,12 +89,17 @@ try {
   check(frame.stats.steps>0 && frame.stats.peakStress>0 && !damage.active.has(frame) &&
     rest.some((v,i)=>Math.abs(v-hood.geometry.attributes.position.array[i])>.0001),
     'The fender transfers load to the neighbouring hood through the persistent chassis');
+  const cracked=pane.sim,steps=pane.stats.steps;
+  yard.setDetail(1);
+  check(pane.sim===cracked && pane.stats.steps===steps && damage.chassis===frame &&
+    frame.stats.peakStress>0 && damage.last===dent,'Changing mesh detail preserves broken glass and existing dents');
   damage.setView('stress');
   yard.render(true,controls,Infinity,0);
   check(damage.bodywork.wire.visible && frame.stats.tets===dent.stats.chassisTets,
     'Stress view displays the same chassis that drives the painted panels');
   damage.setView('material');
   const glass=hit(aim(0,1.9,-.1,1,.76));
+  check(glass.detail===1,'The next intact pane uses the selected mesh level');
   check(!!glass.sim.fragments.nRigid && glass.stats.splits>0,'Side glass becomes separate rigid fragments');
   hit(aim(1.46,1.9,1.43,.31,.84));
   hit(aim(-1.66,-2.85,-1.66,1.2,-4.42));

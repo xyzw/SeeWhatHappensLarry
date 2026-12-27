@@ -2,8 +2,9 @@ import * as T from '../vendor/three/three.module.js';
 import { check, summary } from './harness.js';
 import { loot } from '../src/game/loot.js';
 import { PropImpact, prepareProp, cancelProp } from '../src/game/props.js';
+import { DEFAULT_DETAIL, DETAILS } from '../src/game/detail.js';
 
-for(const id of ['tv','stereo','camera','amp','guitar','trophy']) {
+function aimProp(id) {
   const root=loot(id);
   root.position.set(-1.4,id==='guitar'?0:.86,-4.42);
   root.rotation.y=-.16;
@@ -15,7 +16,11 @@ for(const id of ['tv','stereo','camera','amp','guitar','trophy']) {
   const hit=ray.intersectObject(root,true)[0];
   const normal=hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
   if(normal.dot(ray.ray.direction)>0) normal.negate();
-  const effect=new PropImpact({root,item:{id}},hit,normal);
+  return [{root,item:{id}},hit,normal];
+}
+
+for(const id of ['tv','stereo','camera','amp','guitar','trophy']) {
+  const effect=new PropImpact(...aimProp(id));
   const {sim,stats}=effect;
   check(effect.step(0,.02) && effect.step(Infinity,0) && !sim.steps &&
     !sim.realtime && sim.world.nActiveTets>0,id+' starts in FEM and respects pause and time budgets');
@@ -39,6 +44,17 @@ for(const id of ['tv','stereo','camera','amp','guitar','trophy']) {
     g.attributes.position.array.every(Number.isFinite) && g.attributes.normal.array.every(Number.isFinite))
     && first.some((x,i)=>Math.abs(x-effect.skins[0].geometry.attributes.position.array[i])>.005),
     id+' original finishes deform and separate with finite vertices');
+
+  let previous=0;
+  for(let level=0;level<DETAILS.length;level++) {
+    const shot=level===DEFAULT_DETAIL ? effect : new PropImpact(...aimProp(id),level);
+    if(shot!==effect) for(let i=0;i<17;i++) shot.step(Infinity,1/60);
+    const {world:w}=shot.sim;
+    check(w.nTets>previous && !w.nActiveTets && shot.stats.splits>0 && shot.stats.pieces>1 &&
+      shot.skins.every(s=>s.geometry.attributes.position.array.every(Number.isFinite)),
+      id+' level '+level+' increases the element count and produces finite fragments');
+    previous=w.nTets;
+  }
 }
 // Identical material, mesh and tool energy. Only the strike moves.
 function pattern(x) {
@@ -110,4 +126,14 @@ background.next();
 background.next();
 for(const _ of prepareProp(priority)) { /* finish the aimed-at prop first */ }
 check(background.next().done,'an idle iterator stops when priority preparation finishes the same skin');
+
+const [cabinet,hit,normal]=aimProp('tv');
+const old=prepareProp(cabinet,0);
+old.next();
+old.next();
+for(const _ of prepareProp(cabinet,4)) { /* refine while the coarse clipper is suspended */ }
+check(old.next().done,'a detail change retires the previous prop preparation');
+const refreshed=new PropImpact(cabinet,hit,normal,1);
+check(!refreshed.ready && refreshed.stats.tets<cold.stats.tets,
+  'a hit before idle preparation restarts discards stale clipped geometry');
 summary('props_test');

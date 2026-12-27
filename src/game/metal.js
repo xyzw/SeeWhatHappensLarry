@@ -3,16 +3,16 @@ import { World } from '../sim/world.js';
 import { buildPlate } from '../sim/platemesh.js';
 import { getMaterial } from '../sim/materials.js';
 import { CROWBAR } from './impulse.js';
+import { DEFAULT_DETAIL, DETAILS } from './detail.js';
 
 // A fine tangent plate resolves contact and local yielding between supports.
 // Its net support reaction loads the coarser, persistent chassis solve.
 const half=.21, thickness=.012, duration=.018, playback=.18;
 const steel=getMaterial('steel');
-const mesh=buildPlate({width:2*half,height:2*half,thickness,h:.033,seed:7});
-const spectrumCache={};
+const panels=[];
 const clock=()=>globalThis.performance?.now() ?? Date.now();
 
-function panel() {
+function panel({mesh,spectrumCache}) {
   const world=new World({gravity:0,groundY:-1,fractureEnabled:false});
   world.addBody({mesh,material:steel,spectrumCache,
     clamp:(x,y)=>Math.abs(x)>=half-.003 || Math.abs(y-half)>=half-.003});
@@ -24,8 +24,22 @@ function panel() {
   return world;
 }
 
-// Build the reference vibration spectra during loading, before the first hit.
-let firstPanel=panel();
+// Cache immutable rest geometry and vibration spectra per level. Only an
+// unstruck world can be staged here. Each live dent owns its plastic history.
+export function preparePanel(detail=DEFAULT_DETAIL) {
+  if(!panels[detail]) {
+    // Spend the extra resolution around the tool, keeping the perimeter
+    // at the default spacing and the unsupported span unchanged.
+    const focus=detail>DEFAULT_DETAIL ?
+      {aim:[0,half],radius:.075,outer:DETAILS[DEFAULT_DETAIL].panel} : null;
+    const mesh=buildPlate({width:2*half,height:2*half,thickness,h:DETAILS[detail].panel,seed:7,focus});
+    panels[detail]={mesh,spectrumCache:{}};
+  }
+  const patch=panels[detail];
+  patch.ready??=panel(patch);
+  return patch;
+}
+
 const finishes=new WeakMap();
 const diagnostic=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide});
 const ramp=[0x203b88,0x2cc5dc,0xffe878,0xff562b].map(c=>new T.Color(c));
@@ -78,7 +92,7 @@ export function shade(f) {
 
 // Locate the material coordinates of a graphics vertex on the undeformed
 // front surface of the patch. buildPlate interleaves back/front node pairs.
-function sample(x,y) {
+function sample(mesh,x,y) {
   const {pts,tris}=mesh.tri2d;
   for(let i=0;i<tris.length;i+=3) {
     const a=2*tris[i],b=2*tris[i+1],c=2*tris[i+2];
@@ -91,14 +105,14 @@ function sample(x,y) {
   }
 }
 
-function bind(object,point,basis) {
+function bind(object,point,basis,mesh) {
   const {position}=object.geometry.attributes;
   const p=new T.Vector3(),vertices=[];
   const toPlate=basis.clone().transpose(),toObject=new T.Matrix3().setFromMatrix4(object.matrixWorld).invert().multiply(basis);
   for(let i=0;i<position.count;i++) {
     p.fromBufferAttribute(position,i).applyMatrix4(object.matrixWorld).sub(point).applyMatrix3(toPlate);
     if(Math.abs(p.x)>half || Math.abs(p.y)>half || Math.abs(p.z)>.16) continue;
-    const s=sample(p.x,p.y+half);
+    const s=sample(mesh,p.x,p.y+half);
     if(!s) continue;
     // Avoid pulling the opposite face of trim or a nearby folded return
     // into the same dent. Vertices on the local skin follow all three DOFs.
@@ -109,7 +123,10 @@ function bind(object,point,basis) {
 }
 
 export class MetalImpact {
-  constructor(target,hit,normal,chassis) {
+  constructor(target,hit,normal,chassis,detail=DEFAULT_DETAIL) {
+    const patch=preparePanel(detail),{mesh}=patch;
+    this.world=patch.ready;
+    patch.ready=null;
     const z=normal.clone().normalize();
     const x=(Math.abs(z.y)<.9?new T.Vector3(0,1,0):new T.Vector3(0,0,1)).cross(z).normalize();
     const y=new T.Vector3().crossVectors(z,x);
@@ -118,12 +135,10 @@ export class MetalImpact {
     this.bindings=[];
     target.root.traverse(o=>{
       if(!o.isMesh) return;
-      const binding=bind(o,hit.point,basis);
+      const binding=bind(o,hit.point,basis,mesh);
       if(binding) this.bindings.push(binding);
     });
     this.goal=0;
-    this.world=firstPanel ?? panel();
-    firstPanel=null;
     this.stress=new Float64Array(mesh.nNodes);
     this.plastic=new Float64Array(mesh.nNodes);
     this.stats={tets:mesh.nTets,steps:0,splits:0,peakPlastic:0,peakStress:0};

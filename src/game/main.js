@@ -3,12 +3,28 @@ import { Driveway } from './driveway.js';
 import { WalkControls } from '../ui/walk.js';
 import { Foley } from './audio.js';
 import { cancelProp } from './props.js';
+import { DEFAULT_DETAIL, DETAILS } from './detail.js';
 
 const $=id=>document.getElementById(id);
 const job=new Job(),audio=new Foley();
 const canvas=$('world');
+const slider=$('meshDetail');
 let mode='title',world,controls;
 let elapsed=Infinity,contact=false,messageUntil=0,flashUntil=0,lastFrame=0;
+
+function showDetail() {
+  const detail=slider.valueAsNumber;
+  $('meshLevel').value=DETAILS[detail].name;
+  slider.setAttribute('aria-valuetext',DETAILS[detail].name);
+  slider.style.setProperty('--fill',100*detail/slider.max+'%');
+}
+
+function applyDetail() {
+  const detail=slider.valueAsNumber;
+  if(detail===world.damage.detail) return;
+  world.setDetail(detail);
+  try { localStorage.setItem('larry-mesh-detail',String(detail)); } catch {}
+}
 
 function screen(name) {
   mode=document.body.dataset.mode=name;
@@ -18,11 +34,15 @@ function screen(name) {
   $('overlay').hidden=playing || intro;
   document.querySelector('.tools').inert=!(playing || intro);
   $('title').inert=!intro;
+  const settings=mode==='help' || mode==='pause';
+  $('meshSettings').hidden=!settings;
+  $(settings?'meshSettings':'title').prepend($('meshControl'));
   if(!playing) controls.release();
 }
 
 function resume(event) {
   if(!world) return;
+  applyDetail();
   const first=!$('title').hidden;
   screen('play');
   if(first) {
@@ -142,6 +162,7 @@ function dialog(name,title,text,action,other) {
   $('heading').textContent=title;
   $('description').textContent=text;
   $('instructions').hidden=name!=='help' && name!=='pause';
+  $('instructions').open=name==='help';
   $('receipt').hidden=!$('instructions').hidden;
   $('receipt').replaceChildren();
   $('confirm').textContent=action;
@@ -282,6 +303,9 @@ function key(e) {
   e.preventDefault();
 }
 function connect() {
+  // Keep drags cheap. Rebuild the intact meshes once on release.
+  slider.addEventListener('input',showDetail);
+  slider.addEventListener('change',applyDetail);
   window.addEventListener('keydown',key,true);
   controls=new WalkControls(canvas,world.camera,world.layout,{
     paused:()=>mode!=='play', strike:swing,
@@ -334,12 +358,20 @@ function resize() {
 }
 
 async function init() {
-  world=new Driveway(canvas,job);
+  let detail=DEFAULT_DETAIL;
+  try {
+    const saved=Number(localStorage.getItem('larry-mesh-detail') ?? DEFAULT_DETAIL);
+    if(Number.isInteger(saved) && DETAILS[saved]) detail=saved;
+  } catch {}
+  slider.max=DETAILS.length-1;
+  slider.value=detail;
+  showDetail();
+  world=new Driveway(canvas,job,detail);
   connect();
   window.addEventListener('resize',resize);
   await world.prepare();
   resize();
-  $('start').disabled=$('help').disabled=false;
+  $('start').disabled=$('help').disabled=slider.disabled=false;
   $('startText').textContent='Start job';
   try {
     if(sessionStorage.getItem('larry-muted')==='1') {

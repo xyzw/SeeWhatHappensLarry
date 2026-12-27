@@ -17,6 +17,7 @@
     <g id="bag"><rect x="2" y="8" width="20" height="13" rx="2"/><path d="M8 8V4h8v4M7 8v13M17 8v13"/></g>
     <g id="arrow"><path d="M3 12h17M13 5l7 7-7 7"/></g>
     <g id="pause"><path d="M8 5v14M16 5v14" stroke-width="4"/></g>
+    <g id="meshIcon"><path d="M3 19 9 4l12 12-18 3ZM9 4l4 8 8 4m-8-4L3 19m10-7 1 5"/></g>
     <g id="pin"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/></g>
   </defs>
 </svg>
@@ -71,6 +72,11 @@
     </div>
   </div>
   <div class="address"><svg><use href="#pin"/></svg><span>1438 SUNSET DRIVE</span><i></i>LOS ANGELES, CA</div>
+  <div id="meshControl">
+    <label for="meshDetail"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#meshIcon"/></svg>Mesh detail</label>
+    <input type="range" id="meshDetail" min="0" max="4" step="1" value="2" disabled aria-describedby="meshHelp">
+    <output id="meshLevel" for="meshDetail">High</output>
+  </div>
 </section>
 
 <section id="hud" class="screen" hidden>
@@ -79,7 +85,7 @@
     <div class="meter"><label>Pawn sales <b id="sales"></b></label><div class="track"><i id="proceeds"></i></div></div>
     <div id="goal"></div>
     <button id="inspect" title="Cycle fracture view (F)" aria-label="Cycle fracture view">
-      <svg viewBox="0 0 24 24"><path d="M3 19 9 4l12 12-18 3ZM9 4l4 8 8 4m-8-4L3 19m10-7 1 5"/></svg>
+      <svg viewBox="0 0 24 24"><use href="#meshIcon"/></svg>
       <span id="viewName">FEM view</span><kbd>F</kbd>
     </button>
     <div id="fem" hidden><b id="part"></b><span id="numbers"></span><span id="frameInfo" hidden></span></div>
@@ -103,7 +109,11 @@
     <div class="eyebrow" id="stamp">DEL SOL REPO CO. &nbsp; / &nbsp; JOB 01</div>
     <h2 id="heading"></h2>
     <p id="description"></p>
-    <div id="instructions" hidden>
+    <div id="meshSettings" hidden>
+      <p id="meshHelp">Finer meshes take more time to simulate. Changes apply to intact objects and new dents. Existing damage stays in place.</p>
+    </div>
+    <details id="instructions" hidden>
+      <summary>Controls</summary>
       <div><b>Move</b><span>WASD · Shift to run</span><em>Left joystick</em></div>
       <div><b>Look</b><span>Mouse, drag or arrow keys</span><em>Drag on the right</em></div>
       <div><b>Swing crowbar</b><span>Click or Space</span><em>Tap Swing</em></div>
@@ -112,7 +122,7 @@
       <div><b>Fracture view</b><span>F</span><em>FEM view</em></div>
       <div><b>Pause</b><span>P or Esc</span><em>Pause icon</em></div>
       <p>Cycle FEM view before a swing to slow down impacts. Watch stress travel through the chassis, then switch views to see permanent dents and separated pieces. Smashing a valuable costs you its entire pawn value.</p>
-    </div>
+    </details>
     <div id="receipt" hidden></div>
     <div class="actions">
       <button class="primary" id="confirm"></button><button class="plain" id="back"></button>
