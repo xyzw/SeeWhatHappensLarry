@@ -78,6 +78,11 @@
     <div class="meter"><label>Larry paid <b id="paid"></b></label><div class="track"><i id="pressure"></i></div></div>
     <div class="meter"><label>Pawn sales <b id="sales"></b></label><div class="track"><i id="proceeds"></i></div></div>
     <div id="goal"></div>
+    <button id="inspect" title="Cycle fracture view (F)" aria-label="Cycle fracture view">
+      <svg viewBox="0 0 24 24"><path d="M3 19 9 4l12 12-18 3ZM9 4l4 8 8 4m-8-4L3 19m10-7 1 5"/></svg>
+      <span id="viewName">FEM view</span><kbd>F</kbd>
+    </button>
+    <div id="fem" hidden><b id="part"></b><span id="numbers"></span></div>
   </div>
   <div class="sight" id="sight"></div>
   <div id="hint" hidden></div>
@@ -104,8 +109,9 @@
       <div><b>Swing crowbar</b><span>Click or Space</span><em>Tap Swing</em></div>
       <div><b>Take a valuable</b><span>E</span><em>Tap Take</em></div>
       <div><b>Pawn your haul</b><span>Q</span><em>Bag icon</em></div>
+      <div><b>Fracture view</b><span>F</span><em>FEM view</em></div>
       <div><b>Pause</b><span>P or Esc</span><em>Pause icon</em></div>
-      <p>Get close and aim at a panel, window or tire. Find valuables on the driveway tables. Breaking one pressures Larry, but you lose its entire pawn value.</p>
+      <p>Cycle FEM view before a swing to slow down impacts and see stress or separated pieces. Find valuables on the driveway tables. Breaking one pressures Larry, but you lose its entire pawn value.</p>
     </div>
     <div id="receipt" hidden></div>
     <div class="actions">

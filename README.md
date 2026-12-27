@@ -8,7 +8,7 @@ A single-player, first-person repo game forked locally from [Frakture](FRAKTURE.
 
 ## Collect the debt
 
-Larry owes $1,200. Damage his property to make him pay three installments of $200. Every third of the yellow bar earns a payment. Work your way around the coupe. Windows, lights and tires break once. Body panels take up to three hits, with diminishing returns.
+Larry owes $1,200. Damage his property to make him pay three installments of $200. Every third of the yellow bar earns a payment. Work your way around the coupe. Each window, light or tire earns pressure once. You can keep breaking the glass left around an opening. Body panels take up to three hits, with diminishing returns.
 
 Get the other $600 by taking valuables from the driveway and selling them at the pawn shop. Center the sight on an item and get close to see its offer. You can sell several batches. Any surplus is yours.
 
@@ -21,8 +21,17 @@ Smashing a valuable puts pressure on Larry and destroys its full resale value. T
 | Swing | Click or Space | Swing |
 | Take | E | Take |
 | Open pawn shop | Q | Bag |
+| Cycle fracture view | F | FEM view |
 | Pause or restart | P or Esc | Pause |
 | Toggle sound | M | Speaker |
+
+## Watch an impact
+
+Start a job and leave the sight on the windshield. Press **F** to inspect its tetrahedral mesh, then swing. Stress spreads through the glass before the cracks open. Press **F** again to distinguish the separated pieces and once more to return to normal speed. The finite element solver runs in all three views.
+
+The diagnostic views slow the impact and debris to one fifth of their usual playback rate. The stress display runs from blue to red. After the handoff to rigid motion, it retains the final sampled field. Metal shows peak stress in the stress view and accumulated plastic strain in the fragment view. The HUD counts tetrahedra, node splits and connected pieces separately.
+
+![Stress and cracks on the windshield during an impact](docs/impact.png)
 
 ## Develop locally
 
@@ -41,4 +50,9 @@ python3 -m http.server 8091 --bind 127.0.0.1
 
 `src/game/job.js` tracks inventory, payouts and terminal states. `driveway.js` creates the level, tests line of sight and manages collision bounds. `main.js` connects input, the swing contact time, sound and the interface.
 
-The vase uses Frakture’s real-time tetrahedral impulse solver with reduced bond strength for brittle porcelain. Other objects use game-specific approximations. Glass breaks into impact-dependent Delaunay triangles, the coupe yields locally around the point of contact, tires flatten, and other valuables shed chips. These effects use bounded debris pools and simplified ground contact. Small fragments can pass through objects and one another. See [the model notes](MODEL.md) for the lab solver’s assumptions.
+The crowbar transfers momentum to a small patch of the struck surface. Frakture's adaptive finite element solver computes deformation and stress. The separation tensor determines where brittle meshes split. The game spreads this short solve over display frames with a shared 5.5 ms stepping budget. Setup, drawing and individual solver steps can take additional time.
+
+- All six windows and four light covers use curved tetrahedral shells anchored along their rims. The effective thickness is 14 mm. The vase has a separate ceramic shell anchored at its base. Striking the remaining material reactivates that component.
+- The six other possessions use coarser tetrahedral volumes with effective bulk properties. Their textured surfaces follow the deforming cells, including across newly opened cracks. Individual components and wood grain are simplified.
+- The 13 metal zones use local clamped steel patches. A rounded tool contacts the patch and the resulting elastic and plastic displacements move the panel vertices. These solves cover local dents. They omit tearing and whole-car load transfer.
+- Tire deflation and sparks are visual effects. Separated pieces switch to rigid dynamics early to limit cost. They can intersect the car, other objects and one another. The game uses illustrative material properties, with reduced failure thresholds on glass and porcelain. See [the model notes](MODEL.md) for the underlying algorithms.

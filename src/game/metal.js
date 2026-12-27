@@ -1,0 +1,181 @@
+import * as T from '../../vendor/three/three.module.js';
+import { World } from '../sim/world.js';
+import { buildPlate } from '../sim/platemesh.js';
+import { getMaterial } from '../sim/materials.js';
+
+// A local tangent plate models the unsupported span around a strike. The
+// perimeter represents support from the rest of the car. Solve plastic flow
+// but keep the sheet continuous. There is no fracture pass for these panels.
+const half=.21, thickness=.012, duration=.018, playback=.18;
+const steel=getMaterial('steel');
+const mesh=buildPlate({width:2*half,height:2*half,thickness,h:.033,seed:7});
+const spectrumCache={};
+const clock=()=>globalThis.performance?.now() ?? Date.now();
+
+function panel() {
+  const world=new World({gravity:0,groundY:-1,fractureEnabled:false});
+  world.addBody({mesh,material:steel,spectrumCache,
+    clamp:(x,y)=>Math.abs(x)>=half-.003 || Math.abs(y-half)>=half-.003});
+  world.finalize();
+  // Approximate the rounded end and effective mass of the swinging tool.
+  // It is free to decelerate and rebound on contact with the plate nodes.
+  const radius=.058;
+  world.addBall({radius,mass:2,pos:[0,half,thickness/2+radius],vel:[0,0,-14],restitution:.08});
+  return world;
+}
+
+// Build the reference vibration spectra during loading, before the first hit.
+let firstPanel=panel();
+const finishes=new WeakMap();
+const diagnostic=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide});
+const ramp=[0x203b88,0x2cc5dc,0xffe878,0xff562b].map(c=>new T.Color(c));
+const color=new T.Color();
+
+function finishFor(object) {
+  let f=finishes.get(object);
+  if(f) return f;
+  const g=object.geometry,n=g.attributes.position.count;
+  g.setAttribute('color',new T.BufferAttribute(new Float32Array(3*n).fill(1),3));
+  object.material.vertexColors=true;
+  object.material.needsUpdate=true;
+  f={object,paint:object.material,mode:'material',stress:new Float32Array(n),plastic:new Float32Array(n)};
+  finishes.set(object,f);
+  return f;
+}
+
+// Retain both fields across hits. A switch back from a diagnostic view
+// always derives the scuffed paint from strain, never from the colour ramp.
+function shade(f) {
+  const {object,mode,stress,plastic}=f;
+  const attr=object.geometry.attributes.color;
+  object.material=mode==='material'?f.paint:diagnostic;
+  for(let i=0;i<attr.count;i++) {
+    if(mode==='material') {
+      const reflectance=1-.72*Math.sqrt(Math.min(1,plastic[i]/steel.gamma2));
+      attr.setXYZ(i,reflectance,reflectance,reflectance);
+    } else {
+      // The stress scale spans 0–20 MPa for the softened steel model.
+      const value=mode==='stress'?stress[i]/2e7:plastic[i]/steel.gamma2;
+      const u=3*Math.min(1,value),k=Math.min(2,Math.floor(u));
+      color.lerpColors(ramp[k],ramp[k+1],u-k).toArray(attr.array,3*i);
+    }
+  }
+  attr.needsUpdate=true;
+}
+
+// Locate the material coordinates of a graphics vertex on the undeformed
+// front surface of the patch. buildPlate interleaves back/front node pairs.
+function sample(x,y) {
+  const {pts,tris}=mesh.tri2d;
+  for(let i=0;i<tris.length;i+=3) {
+    const a=2*tris[i],b=2*tris[i+1],c=2*tris[i+2];
+    const ux=pts[b]-pts[a],uy=pts[b+1]-pts[a+1];
+    const vx=pts[c]-pts[a],vy=pts[c+1]-pts[a+1];
+    const px=x-pts[a],py=y-pts[a+1];
+    const det=ux*vy-uy*vx;
+    const v=(px*vy-py*vx)/det,w=(ux*py-uy*px)/det,u=1-v-w;
+    if(u>=-1e-7 && v>=-1e-7 && w>=-1e-7) return {a:a+1,b:b+1,c:c+1,u,v,w};
+  }
+}
+
+function bind(object,point,basis) {
+  const {position}=object.geometry.attributes;
+  const p=new T.Vector3(),vertices=[];
+  const toPlate=basis.clone().transpose(),toObject=new T.Matrix3().setFromMatrix4(object.matrixWorld).invert().multiply(basis);
+  for(let i=0;i<position.count;i++) {
+    p.fromBufferAttribute(position,i).applyMatrix4(object.matrixWorld).sub(point).applyMatrix3(toPlate);
+    if(Math.abs(p.x)>half || Math.abs(p.y)>half || Math.abs(p.z)>.16) continue;
+    const s=sample(p.x,p.y+half);
+    if(!s) continue;
+    // Avoid pulling the opposite face of trim or a nearby folded return
+    // into the same dent. Vertices on the local skin follow all three DOFs.
+    const transfer=1-T.MathUtils.smoothstep(Math.abs(p.z),.045,.16);
+    vertices.push({i,...s,transfer,last:new T.Vector3()});
+  }
+  if(vertices.length) return {vertices,toObject,finish:finishFor(object)};
+}
+
+export class MetalImpact {
+  constructor(target,hit,normal) {
+    const z=normal.clone().normalize();
+    const x=(Math.abs(z.y)<.9?new T.Vector3(0,1,0):new T.Vector3(0,0,1)).cross(z).normalize();
+    const y=new T.Vector3().crossVectors(z,x);
+    const basis=new T.Matrix3().set(x.x,y.x,z.x,x.y,y.y,z.y,x.z,y.z,z.z);
+    this.target=target;
+    this.bindings=[];
+    target.root.traverse(o=>{
+      if(!o.isMesh) return;
+      const binding=bind(o,hit.point,basis);
+      if(binding) this.bindings.push(binding);
+    });
+    this.goal=0;
+    this.world=firstPanel ?? panel();
+    firstPanel=null;
+    this.stress=new Float64Array(mesh.nNodes);
+    this.plastic=new Float64Array(mesh.nNodes);
+    this.stats={tets:mesh.nTets,steps:0,splits:0,peakPlastic:0,peakStress:0};
+  }
+
+  setView(mode) {
+    this.target.root.traverse(o=>{
+      const f=finishes.get(o);
+      if(f && f.mode!==mode) { f.mode=mode;shade(f); }
+    });
+  }
+
+  // Sample the stress wave at a fixed cadence in solver steps, independent
+  // of render frame rate. Retain the peak at the incident surface nodes.
+  sampleFields() {
+    const {world:w,plastic,stress,stats}=this;
+    for(let t=0;t<w.nTets;t++) {
+      const ep=w.plasticStrain(t),sigma=Math.sqrt(w.sNorm2[t]);
+      stats.peakPlastic=Math.max(stats.peakPlastic,ep);
+      stats.peakStress=Math.max(stats.peakStress,sigma);
+      for(let j=4*t;j<4*t+4;j++) {
+        const n=w.tet[j];
+        plastic[n]=Math.max(plastic[n],ep);
+        stress[n]=Math.max(stress[n],sigma);
+      }
+    }
+  }
+
+  apply() {
+    const {world,stress,plastic,target}=this;
+    const {x,X}=world,d=new T.Vector3(),p=new T.Vector3();
+    for(const {vertices,toObject,finish} of this.bindings) {
+      const g=finish.object.geometry,position=g.attributes.position;
+      for(const {i,a,b,c,u,v,w,transfer,last} of vertices) {
+        for(let k=0;k<3;k++) d.setComponent(k,transfer*(
+          u*(x[3*a+k]-X[3*a+k])+v*(x[3*b+k]-X[3*b+k])+w*(x[3*c+k]-X[3*c+k])));
+        d.applyMatrix3(toObject);
+        // Incremental transfer also preserves a second, overlapping impact.
+        p.fromBufferAttribute(position,i).sub(last).add(d);
+        position.setXYZ(i,p.x,p.y,p.z);
+        last.copy(d);
+        finish.plastic[i]=Math.max(finish.plastic[i],transfer*(u*plastic[a]+v*plastic[b]+w*plastic[c]));
+        finish.stress[i]=Math.max(finish.stress[i],transfer*(u*stress[a]+v*stress[b]+w*stress[c]));
+      }
+      shade(finish);
+      position.needsUpdate=true;
+      g.computeVertexNormals();g.computeBoundingSphere();g.computeBoundingBox();
+    }
+    target.bounds?.setFromObject(target.root).expandByScalar(.03);
+  }
+
+  // Present the first 18 ms of contact and rebound over 180 ms. Carry
+  // unfinished simulation time across frames when the CPU budget runs out.
+  step(budgetMs,dt=Infinity) {
+    const w=this.world;
+    if(w.time>=duration) return false;
+    this.goal=Math.min(duration,this.goal+Math.max(0,dt)*(duration/playback));
+    if(w.time>=this.goal || budgetMs<=0) return true;
+    const end=clock()+budgetMs;
+    do {
+      w.step();
+      if(w.stepCount%8===0 || w.time>=duration) this.sampleFields();
+    } while(w.time<this.goal && clock()<end);
+    this.stats.steps=w.stepCount;
+    this.apply();
+    return w.time<duration;
+  }
+}

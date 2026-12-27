@@ -1,0 +1,63 @@
+import { Raycaster, Scene, Triangle, Vector3 } from '../vendor/three/three.module.js';
+import { car } from '../src/game/car.js';
+import { glassMesh } from '../src/game/glazing.js';
+import { meshStats } from '../src/sim/platemesh.js';
+import { check, summary } from './harness.js';
+
+// Compare the solver's geometry against the actual draw mesh. In particular,
+// the steep taper of the quarter window needs to leave a usable FEM timestep.
+const targets=car(new Scene());
+const panes=targets.filter(t=>t.kind==='glass'),lamps=targets.filter(t=>t.kind==='lamp');
+check(panes.length===6,'the coupe has six individually meshed panes');
+check(lamps.length===4,'four light covers share the curved glass mesh path');
+for(const t of [...panes,...lamps]) {
+  const geom=t.root.children[0].geometry;
+  const faces=[];
+  let area=0;
+  for(let i=0;i<geom.index.count;i+=3) {
+    const tri=new Triangle().setFromAttributeAndIndices(geom.attributes.position,
+      geom.index.getX(i),geom.index.getX(i+1),geom.index.getX(i+2));
+    faces.push(tri);
+    area+=tri.getArea();
+  }
+  let fits=true,volume=true,quality=true,boundary=true;
+  const near=new Vector3(),normal=new Vector3();
+  for(const [u,v] of [[0,0],[.5,.5],[.93,.98],[.12,.6],[1,0]]) {
+    const p=new Vector3(...t.root.userData.glassSurface(u,v));
+    const {mesh,clamp}=glassMesh(t,p);
+    const st=meshStats(mesh);
+    volume &&= Math.abs(st.volume/(.014*area)-1)<.003;
+    const [minTets,maxTets]=t.kind==='lamp'?[160,400]:[400,1100];
+    quality &&= st.nTets>=minTets && st.nTets<=maxTets && st.minVolume>0 && st.minAltitude>.008;
+    let clamped=0;
+    for(let j=0;j<mesh.X.length;j+=6) {
+      const a=new Vector3().fromArray(mesh.X,j), b=new Vector3().fromArray(mesh.X,j+3);
+      const fixed=clamp(a.x,a.y,a.z,j/3);
+      boundary &&= fixed===clamp(b.x,b.y,b.z,j/3+1);
+      if(fixed) clamped++;
+      if(u!==.5) continue;
+      const mid=a.clone().lerp(b,.5);
+      let min=Infinity;
+      for(const tri of faces) {
+        const distance=tri.closestPointToPoint(mid,near).distanceTo(mid);
+        if(distance<min) { min=distance;tri.getNormal(normal); }
+      }
+      fits &&= min<.0003 && Math.abs(a.distanceTo(b)-.014)<1e-10 && normal.dot(a.sub(b).normalize())>.99;
+    }
+    // Euler's formula for the triangulated disk, with 3 tets per prism.
+    boundary &&= clamped>0 && clamped<mesh.columns/2 && mesh.nTets===3*(2*mesh.columns-2-clamped);
+  }
+  check(fits && volume,t.name+' nodes follow the rendering within 0.3 mm, with consistent normals and volume');
+  check(quality && boundary,t.name+' has a clamped rim and well-shaped tets for centre and edge strikes');
+}
+for(const t of lamps) {
+  const mid=new Vector3(...t.root.userData.glassSurface(.5,.5));
+  const dir=new Vector3(-Math.sign(mid.x),0,0);
+  const ray=new Raycaster(mid.clone().addScaledVector(dir,-.5),dir);
+  const first=ray.intersectObjects(targets.map(part=>part.root))[0];
+  const socket=ray.intersectObjects(targets.filter(part=>part!==t).map(part=>part.root))[0];
+  check(first.object.parent===t.root && socket.object.parent.name.endsWith('bumper') &&
+    socket.distance-first.distance>.007 && socket.distance-first.distance<.04,
+    t.name+' cover stands clear of its recessed backing');
+}
+summary('glazing_test');

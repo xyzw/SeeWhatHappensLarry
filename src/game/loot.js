@@ -1,4 +1,4 @@
-import * as T from 'three';
+import * as T from '../../vendor/three/three.module.js';
 
 // Dimensions in centimetres. Batch the small parts by finish, then bake
 // the conversion to metres so the pickup's transform stays available.

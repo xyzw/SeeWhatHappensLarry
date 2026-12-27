@@ -56,6 +56,7 @@ function updateMeters() {
 }
 function refreshAim() {
   const focus=world.aim();
+  world.damage.inspect(focus);
   const hint=$('hint'),sight=$('sight');
   hint.hidden=!focus;
   sight.classList.toggle('active',!!(focus?.near && !focus.spent));
@@ -65,7 +66,7 @@ function refreshAim() {
   hint.textContent=t.name+'  ·  ';
   if(!near) hint.append('Move closer');
   else if(spent) hint.append('Wrecked');
-  else if(t.item) {
+  else if(t.item && t.item.state==='display') {
     const take=document.createElement('b');
     take.textContent=(matchMedia('(pointer:coarse)').matches?'Take ':'[E] Take ')+cash(t.item.price);
     hint.append(take);
@@ -108,18 +109,21 @@ function impact() {
     return;
   }
   const old=job.payment,first=job.smashed===0,t=f.target;
+  const repeat=t.hits>0 && !!t.shell;
   const amount=job.strike(t);
   world.damage.hit(t,f.hit,world.direction);
+  showUntil=job.seconds+4;
   audio.sound(t.kind);
   flashUntil=job.seconds+.12;
   $('sight').classList.add('hit');
   invalidate();
+  if(repeat) return;
   const lost=t.item?' · Lost '+cash(t.item.price):'';
   if(job.payment>old) {
     audio.sound('paid');
     say('Larry  +$200'+lost,LETTERS[job.payment/200]);
   } else if(t.item) say('Pawn value lost  −'+cash(t.item.price),t.name+' smashed. '+cash(job.possible)+' still recoverable.');
-  else if(first) say('Larry',LETTERS[0]);
+  else if(first) say('Larry',t.kind==='glass'?'That glass cost me a fortune!':LETTERS[0]);
   else if(job.seconds>messageUntil || !$('sender').textContent.startsWith('Larry'))
     say(t.name,amount?'Pressure +'+amount+'%':'Larry has paid his share.',1.1);
 }
@@ -209,12 +213,41 @@ function soundIcon() {
   $('audio').querySelector('use').setAttribute('href',audio.enabled?'#speaker':'#muted');
   $('audio').setAttribute('aria-label',audio.enabled?'Mute sound':'Enable sound');
 }
+const views=['material','stress','fragments'];
+let showUntil=0;
+function inspect() {
+  if(mode!=='play') return;
+  const damage=world.damage;
+  const next=views[(views.indexOf(damage.mode)+1)%views.length];
+  damage.setView(next);
+  refreshAim();
+  $('viewName').textContent={material:'FEM view',stress:'Stress',fragments:'Fragments'}[next];
+  $('inspect').dataset.view=next;
+  world.renderer.shadowMap.needsUpdate=true;
+  if(next!=='material') say(next==='stress'?'Stress · Slow motion':'Fragments · Slow motion',
+    next==='stress'?'Swing to see stress rise from blue to red.':'Each piece has a color. Steel shows plastic strain.');
+  else say('Material view','Normal speed restored.',1.5);
+}
+function updatePhysics() {
+  const {mode:view}=world.damage;
+  const preview=world.focus?.near && world.focus.target.shell;
+  const last=(view!=='material' && preview && !preview.stats.steps) ? preview : world.damage.last;
+  $('fem').hidden=!last || (view==='material' && job.seconds>showUntil);
+  if($('fem').hidden) return;
+  const {tets,splits,pieces,peakPlastic}=last.stats;
+  const part=last.target.name;
+  const text=tets.toLocaleString('en-US')+' tets · '+(peakPlastic!==undefined ?
+    (peakPlastic*100).toFixed(1)+'% plastic strain' : splits+(splits===1?' split · ':' splits · ')+pieces+(pieces===1?' piece':' pieces'));
+  if($('part').textContent!==part) $('part').textContent=part;
+  if($('numbers').textContent!==text) $('numbers').textContent=text;
+}
 function key(e) {
   if(e.altKey || e.metaKey || e.ctrlKey) return;
   if(e.code==='KeyM') {
     if(!e.repeat) sound();
   } else if(mode==='play') {
-    if(e.code==='KeyE') { if(!e.repeat) take(); }
+    if(e.code==='KeyF') { if(!e.repeat) inspect(); }
+    else if(e.code==='KeyE') { if(!e.repeat) take(); }
     else if(e.code==='KeyQ') { if(!e.repeat) pawn(); }
     else if(e.code==='KeyP'||e.code==='Escape') { if(!e.repeat) pause(); }
     else return;
@@ -239,7 +272,7 @@ function connect() {
   window.addEventListener('blur',()=>pause());
   document.addEventListener('visibilitychange',()=>{ if(document.hidden) pause(); });
   for(const [id,fn] of Object.entries({start:resume,confirm:confirmAction,help,menu:pause,
-      inventory:pawn,back,audio:sound,smash:swing,take})) $(id).addEventListener('click',fn);
+      inventory:pawn,inspect,back,audio:sound,smash:swing,take})) $(id).addEventListener('click',fn);
   const stick=$('stick'),knob=stick.firstElementChild;
   let touch=null;
   function move(e) {
@@ -268,11 +301,12 @@ function frame(time) {
   lastFrame=time;
   job.seconds+=duration;
   elapsed+=dt;
-  if(controls.update(dt)) refreshAim();
+  if(controls.update(dt) || world.damage.changed) refreshAim();
   if(contact && elapsed>=.16) impact();
   if(job.seconds>=flashUntil) $('sight').classList.remove('hit');
   if(job.seconds>=messageUntil) $('toast').hidden=true;
   world.render(true,controls,elapsed,dt);
+  updatePhysics();
   if(job.state!=='active' && elapsed>.9) finish();
 }
 

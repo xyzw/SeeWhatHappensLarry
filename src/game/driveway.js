@@ -52,7 +52,7 @@ export class Driveway {
     const stands=street(scene,env);
     stands.push({x:0,z:0,hx:2.3,hz:.965});
     this.layout={stands,width:16,depth:11.8,centerZ:-.4,
-      spawn:{x:2.79,y:1.55,z:2.33,pitch:-.365,yaw:.795}};
+      spawn:{x:1.92,y:1.60,z:1.68,pitch:-.26,yaw:.82}};
     this.targets=car(scene);
     this.damage=new Damage(scene);
     this.bar=new Crowbar(env);
@@ -100,7 +100,7 @@ export class Driveway {
   }
 
   refreshObstacles() {
-    if(this.guitar && !this.targets.find(t=>t.item?.id==='guitar').root.visible) {
+    if(this.guitar && this.targets.find(t=>t.item?.id==='guitar').item.state!=='display') {
       const {stands}=this.layout;
       stands.splice(stands.indexOf(this.guitar),1);
       this.guitar=null;
@@ -114,18 +114,23 @@ export class Driveway {
     let nearest=blocked?.distance??Infinity;
     this.focus=null;
     for(const t of this.targets) {
-      if(!t.root.visible || (t.item && t.item.state!=='display') || !cast.ray.intersectsBox(t.bounds)) continue;
-      const hit=cast.intersectObjects(t.meshes,false)[0];
+      if(!t.root.visible || (t.item && t.item.state!=='display' && !t.shell) || !cast.ray.intersectsBox(t.bounds)) continue;
+      const intersections=cast.intersectObjects(t.meshes,false);
+      const hit=t.shell ? intersections.find(h=>t.shell.attached(h)) : intersections[0];
       if(!hit || hit.distance>=nearest) continue;
       nearest=hit.distance;
       this.focus={target:t,hit,near:hit.distance<=REACH,
-        spent:t.hits>=(t.kind==='metal'?3:1)};
+        spent:!t.shell && t.hits>=(t.kind==='metal'?3:1)};
     }
     return this.focus;
   }
   render(play,controls,elapsed,dt) {
     const {renderer,camera,bar,damage}=this;
-    if(play) damage.step(dt);
+    if(play) {
+      const unsettled=damage.active.size;
+      damage.step(dt);
+      if(unsettled!==damage.active.size) renderer.shadowMap.needsUpdate=true;
+    }
     renderer.render(this.scene,camera);
     if(play) bar.draw(renderer,camera.aspect,Math.hypot(controls.vx,controls.vz),elapsed,dt);
   }

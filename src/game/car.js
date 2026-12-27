@@ -1,4 +1,4 @@
-import * as T from 'three';
+import * as T from '../../vendor/three/three.module.js';
 
 const { sin, cos, PI, exp, sqrt, abs } = Math;
 const mix = (a,b,t) => a + (b-a)*t;
@@ -311,10 +311,12 @@ export function car(scene) {
   // reflectors and all grille bars share this curvature.
   function fascia(root,m,end,left,right,bottom,top,depth,nu=16,nv=4) {
     const e = Math.sign(end);
-    patch(root,m,nu,nv,(u,v)=>{
+    const surface = (u,v)=>{
       const z = mix(left,right,u), y = mix(bottom,top,v);
       return [sweep(end,z)+e*depth, y, z];
-    },e>0);
+    };
+    patch(root,m,nu,nv,surface,e>0);
+    return surface;
   }
   for (const [root,x] of [[front,nose],[back,tail]]) {
     const edge = Array.from({length:13},(_,j)=>side(x,j,1));
@@ -370,21 +372,25 @@ export function car(scene) {
     const tailLight = group((s>0?'Right':'Left')+' tail lights','lamp',125);
     const lamp = (m,a,b,y,h,d,nu=10,nv=2) =>
       fascia(head,m,nose,s>0?a:-b,s>0?b:-a,y,y+h,d,nu,nv);
-    lamp(trim,.273,.816,.444,.169,.021);
+    // One curved lens per light cluster. The recessed socket and the lower
+    // marker stay with the bumper when the main lens breaks.
+    head.userData.glassSurface = lamp(trim,.273,.816,.444,.169,.021,36);
+    fascia(front,black,nose,s>0 ? .273 : -.816,s>0 ? .816 : -.273,.444,.613,.011,36,2);
     for (const z of [.293,.509]) {
       lamp(chrome,z,z+.206,.461,.137,.028);
       lamp(ivory,z+.009,z+.197,.472,.115,.032);
       for (let j=0;j<4;j++) lamp(alloy,z+.01,z+.196,.486+.026*j,.003,.034,9,1);
     }
     lamp(amber,.725,.804,.466,.128,.033);
-    lamp(amber,.581,.765,.227,.052,.028);
+    fascia(front,amber,nose,s>0 ? .581 : -.765,s>0 ? .765 : -.581,.227,.279,.028,10,2);
     for (let j=0;j<3;j++) {
       const z = .743+.021*j;
       lamp(chrome,z,z+.002,.467,.121,.035,1,3);
     }
-    const rear = (m,a,b,y,h,d) =>
-      fascia(tailLight,m,tail,s>0?a:-b,s>0?b:-a,y,y+h,d,12,3);
-    rear(black,.257,.804,.488,.216,.021);
+    const rear = (m,a,b,y,h,d,nu=12) =>
+      fascia(tailLight,m,tail,s>0?a:-b,s>0?b:-a,y,y+h,d,nu,3);
+    tailLight.userData.glassSurface = rear(black,.257,.804,.488,.216,.021,36);
+    fascia(back,black,tail,s>0 ? .257 : -.804,s>0 ? .804 : -.257,.488,.704,.013,36,3);
     for (let j=0;j<3;j++) {
       const z = .268+.177*j;
       rear(ruby,z,z+.162,.502,.123,.028);
@@ -435,6 +441,7 @@ export function car(scene) {
   }
   for (const [pane,x,q] of [[frontGlass,cowl,A],[rearGlass,hatch,C]]) {
     const surface = (u,v)=>screen(x,q,u,v);
+    pane.userData.glassSurface = surface;
     patch(pane,glass,38,19,surface,x>0);
     line(x>0?hood:deck,trim,.021,36,t=>surface(t,0));
     line(roof,trim,.024,36,t=>surface(t,1));
@@ -468,6 +475,7 @@ export function car(scene) {
         p[2] += s*.021*sin(PI*v)*sin(PI*u);
         return p;
       };
+      pane.userData.glassSurface = surface;
       patch(pane,glass,28,14,surface,s<0);
       line(roof,trim,.022,32,t=>surface(t,0));
       line(roof,paint,.026,32,t=>surface(t,1));

@@ -1,0 +1,125 @@
+import * as T from '../../vendor/three/three.module.js';
+import { getMaterial } from '../sim/materials.js';
+import { LaneSim } from '../sim/lane.js';
+import { Plate } from '../render/plate.js';
+import { glassMesh } from './glazing.js';
+import { strikeNodes, finishFEM } from './impulse.js';
+
+// The high-frequency event takes a few milliseconds of simulation time.
+// Display it over several frames, then carry separated pieces at real speed.
+const burst=.0045;
+const fragments={dtCoarse:1/360,sleepSpeed:.115,wakeGroundSpeed:Infinity,maintainInterval:16};
+
+function display(sim,plate) {
+  plate.update(sim.frame());
+  plate.mesh.visible=sim.viewMode==='stress';
+  // Raycasting uses Three's cached bounds, which change after every split.
+  for(const mesh of [plate.skin,plate.rim]) mesh.geometry.boundingSphere=null;
+}
+
+export class Shell {
+  constructor(target,point) {
+    this.root=target?.root ?? new T.Group();
+    this.target=target;
+    const kind=this.kind=target?.kind ?? 'ceramic';
+    const vase=kind==='ceramic', lamp=kind==='lamp';
+    const material=getMaterial(vase?'ceramic':'glass');
+    material.toughness*=vase ? .62 : .44;
+    const config=vase ? {wall:{shape:'vase',h:.032,thickness:.014,seed:133},world:{groundY:-.86}}
+      : glassMesh(target,point);
+    const sim=this.sim=new LaneSim({...config,material,fragments});
+    if(vase) sim.fragments.pedestalHalf=.386;
+    const surface=this.surface=new T.Group();
+    if(!vase) {
+      // The new surface follows the same curved boundaries as the car.
+      // Keep the rim in place so the player can hit it again.
+      this.original=target.meshes ?? this.root.children.slice();
+      for(const child of this.original) child.visible=false;
+    }
+    this.root.add(surface);
+    const plate=this.plate=new Plate(surface,material);
+    plate.mesh.material.opacity=.25;
+    plate.mesh.material.depthWrite=false;
+    if(!vase) {
+      plate.skin.castShadow=plate.rim.castShadow=false;
+      const tint=lamp?(target.name.includes('tail')?0xfa4035:0xffb54c):0x4c7189;
+      plate.finishes[0].dispose();
+      plate.finishes[0]=new T.MeshStandardMaterial({color:tint,metalness:.42,roughness:.145,
+        transparent:true,opacity:lamp ? .85 : .65,side:T.FrontSide,envMapIntensity:1.5});
+      this.contactFaces=target.meshes=[plate.skin,plate.rim];
+    }
+    this.stats={tets:sim.world.nTets,steps:0,splits:0,pieces:1};
+    this.solving=false;
+    display(sim,plate);
+    surface.updateWorldMatrix(true,true);
+  }
+  setView(mode) {
+    if(this.original) {
+      const show=this.solving || this.stats.steps>0 || mode!=='material';
+      for(const child of this.original) child.visible=!show;
+      this.surface.visible=show;
+      // Keep the first hit point and face normal independent of the view.
+      this.target.meshes=(this.solving || this.stats.steps) ? this.contactFaces : this.original;
+    }
+    this.sim.viewMode=mode;
+    display(this.sim,this.plate);
+  }
+  // Ignore airborne debris. Attached edges remain hittable, except the
+  // last narrow strips made entirely of nodes bonded to the frame.
+  attached(hit) {
+    const {sim}=this;
+    if(this.solving || !this.stats.steps) return true;
+    const n=hit.face.a,fr=sim.fragments;
+    const body=fr.rigids[fr.nodeRigid[n]];
+    return body?.fixed && body.nodes.some(i=>!sim.world.clamped[i]);
+  }
+  strike(hit,normal) {
+    const {root,sim,plate,kind}=this;
+    const p=root.worldToLocal(hit.point.clone());
+    const inward=normal.clone().negate().transformDirection(root.matrixWorld.clone().invert());
+    const first=this.stats.steps===0;
+    const body=first ? undefined : sim.fragments.rigids[sim.fragments.nodeRigid[hit.face.a]];
+    const radius=kind==='lamp' ? .063 : kind==='ceramic' ? .078 : .118;
+    strikeNodes(sim,p,inward,radius,18,2.1,body);
+    this.solving=true;
+    if(this.original) this.target.meshes=this.contactFaces;
+    this.stop=sim.time+burst;
+    this.until=this.stop+5;
+    plate.skin.castShadow=plate.rim.castShadow=false;
+  }
+  step(budget,dt) {
+    if(dt<=0 || budget<=0) return true;
+    const {sim,plate,stats}=this;
+    if(this.solving) {
+      const target=Math.min(this.stop,sim.time+dt*.032);
+      const steps=sim.advance(target,budget);
+      stats.steps+=steps;
+      stats.splits=sim.world.stats.splits;
+      if(sim.time>=this.stop || !sim.world.nActiveTets) {
+        finishFEM(sim);
+        this.solving=false;
+      }
+    } else sim.advance(sim.time+dt,budget);
+    stats.pieces=sim.fragments.nRigid+sim.fragments.nStatic+sim.fragments.nPieces;
+    display(sim,plate);
+    return this.solving || (sim.time<this.until && sim.busy());
+  }
+}
+
+// The six detailed valuables follow their own volumetric cage. When
+// inspecting a strike, show the very same tetrahedra that drive the skin.
+export function inspectProp(impact,mode) {
+  const {sim,target,skins}=impact;
+  sim.viewMode=mode;
+  if(!impact.overlay && mode!=='material') {
+    const group=impact.overlay=new T.Group();
+    target.root.add(group);
+    impact.plate=new Plate(group,sim.cfg.material);
+    impact.plate.skin.castShadow=impact.plate.rim.castShadow=false;
+  }
+  if(!impact.overlay) return;
+  const diagnostic=mode!=='material';
+  for(const skin of skins) skin.visible=!diagnostic;
+  impact.overlay.visible=diagnostic;
+  if(diagnostic) display(sim,impact.plate);
+}

@@ -24,7 +24,7 @@ try {
   const controls=new WalkControls(canvas,camera,layout);
   yard.resize(false);
   yard.render(true,controls,Infinity,0);
-  check(yard.aim()?.near && yard.focus.target.name==='Right front fender','Opening swing is within reach');
+  check(yard.aim()?.near && yard.focus.target.name==='Windshield','Opening swing is within reach of the windshield');
   check(yard.targets.length===34,'Seven collectibles and 27 car parts');
   function aim(x,z,a,b,c) {
     camera.position.set(x,1.55,z);
@@ -35,22 +35,40 @@ try {
     const {target,hit}=focus;
     check(focus.near && !focus.spent,'Within striking distance of '+target.name);
     job.strike(target);
-    damage.hit(target,hit,yard.direction);
+    const effect=damage.hit(target,hit,yard.direction);
     yard.refreshObstacles();
     yard.renderer.shadowMap.needsUpdate=true;
+    // Run exactly the game's time slicing, including simultaneous debris.
+    // Render only milestone frames to keep software-renderer checks fast.
+    for(let i=0;i<240;i++) {
+      damage.step(1/60);
+      if(!effect || (!effect.solving && !damage.active.has(effect)) ||
+         (target.shell && !effect.solving)) break;
+    }
     yard.render(true,controls,.16,1/60);
+    return effect;
   }
-  const original=yard.focus.hit.object.geometry.attributes.position;
+  damage.setView('stress');
+  damage.inspect(yard.focus);
+  const pane=yard.focus.target.shell;
+  check(pane.plate.mesh.visible && !pane.sim.realtime && pane.stats.steps===0,'Stress view exposes the live, unloaded FEM mesh');
+  hit(yard.aim());
+  check(pane.stats.splits>0 && pane.stats.pieces>1 && pane.sim.world.lastFemStep>0,'Windshield fractures through the finite element solver');
+  check(pane.plate.skin.geometry.attributes.color.count>0,'Stress is mapped to the render surface');
+  damage.setView('fragments');
+  check(pane.plate.mode==='fragments' && !pane.plate.mesh.visible,'Fragment view follows split nodes');
+  damage.setView('material');
+  check(pane.plate.skin.material===pane.plate.finishes[0],'Natural finish is restored');
+  const fender=aim(2.79,2.33,1.3,.75,.88);
+  const original=fender.hit.object.geometry.attributes.position;
   const before=original.array.slice();
-  hit(yard.focus);
-  check(before.some((v,i)=>v!==original.array[i]),'Fender vertices retain the dent');
-  const glass=aim(0,1.9,-.1,1,.76);
-  hit(glass);
-  check(!glass.target.root.visible && damage.pool.count>0,'Side glass becomes separate fragments');
+  const dent=hit(fender);
+  check(dent.stats.peakPlastic>0 && before.some((v,i)=>v!==original.array[i]),'Fender vertices retain the plastic dent');
+  const glass=hit(aim(0,1.9,-.1,1,.76));
+  check(!!glass.sim.fragments.nRigid && glass.stats.splits>0,'Side glass becomes separate rigid fragments');
   hit(aim(1.46,1.9,1.43,.31,.84));
-  hit(aim(2.9,.5,1.5,.75,.25));
   hit(aim(-1.66,-2.85,-1.66,1.2,-4.42));
-  check(damage.china.sim.fragments.nRigid>0 && job.possible===1125,'Vase fractures and loses its offer');
+  check(damage.china.sim.fragments.nRigid>0 && !damage.china.sim.realtime && job.possible===1125,'Vase fractures and loses its offer');
   const positions={stereo:[-3.28,1.06],camera:[-2.39,.95],trophy:[-.89,1.12],guitar:[.07,.29],amp:[1.16,1.08],tv:[2.48,1.15]};
   for(const [id,[x,y]] of Object.entries(positions)) {
     const focus=aim(x,-3,x,y,-4.42);
@@ -59,7 +77,7 @@ try {
     yard.refreshObstacles();
   }
   check(!yard.guitar && job.pawn()===1125 && job.pawn()===0,'Taking the guitar clears the gap and sales settle once');
-  hit(aim(-.1,-1.9,-.1,1,-.76));
+  hit(aim(2.9,.5,1.5,.75,.25));
   check(job.state==='won','Larry pays the final installment and the job ends');
   controls.dispose();
   log.textContent+='\nPASS';

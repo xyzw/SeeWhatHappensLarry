@@ -86,7 +86,7 @@ export class World {
    * @param {{X:Float64Array, tets:Int32Array}} o.mesh
    * @param {object} o.material  see materials.js
    * @param {number[]} [o.offset]
-   * @param {(x:number,y:number,z:number)=>boolean} [o.clamp] nodes held fixed
+   * @param {(x:number,y:number,z:number,index:number)=>boolean} [o.clamp] nodes held fixed
    */
   addBody(o) {
     if (this.dt) throw new Error('addBody after finalize');
@@ -188,7 +188,7 @@ export class World {
         this.X[3 * gi] = this.x[3 * gi] = px;
         this.X[3 * gi + 1] = this.x[3 * gi + 1] = py;
         this.X[3 * gi + 2] = this.x[3 * gi + 2] = pz;
-        this.clamped[gi] = pb.clamp && pb.clamp(X[3 * i], X[3 * i + 1], X[3 * i + 2]) ? 1 : 0;
+        this.clamped[gi] = pb.clamp && pb.clamp(X[3 * i], X[3 * i + 1], X[3 * i + 2], i) ? 1 : 0;
         this.nodeBody[gi] = bi;
         this.nodeOrigin[gi] = gi;
         this.nodeTough[gi] = tough * (1 + tvar * (2 * hash01(gi, 977 + bi) - 1));

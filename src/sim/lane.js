@@ -44,6 +44,8 @@ export class LaneSim {
   /**
    * @param {object} cfg
    * @param {object} cfg.material  material record (see materials.js)
+   * @param {object} [cfg.mesh] optional premeshed FEM target in simulation coordinates
+   * @param {function} [cfg.clamp] (x,y,z,nodeIndex) => true to anchor the node
    * @param {object} [cfg.wall]    overrides of DEFAULT_WALL
    * @param {{height:number,tilt:number}} [cfg.drop] release height in metres and tilt in degrees
    * @param {boolean} [cfg.realtime] use the reduced impulse solver
@@ -60,13 +62,13 @@ export class LaneSim {
     const wall = this.wall = { ...DEFAULT_WALL, shape, width:target.width, height:target.height,
       clampHeight:shape === 'plate' ? .03 : .018, ...cfg.wall };
     const t0 = clock();
-    const key = cache && JSON.stringify(wall);
-    const mesh = cache?.mesh && cache.key === key ? cache.mesh : target.build(wall);
-    if (cache) { cache.mesh = mesh; cache.key = key; }
+    const key = cache && !cfg.mesh ? JSON.stringify(wall) : null;
+    const mesh = cfg.mesh ?? (cache?.mesh && cache.key === key ? cache.mesh : target.build(wall));
+    if (cache && !cfg.mesh) { cache.mesh = mesh; cache.key = key; }
     const w = this.world = new World({ gravity: 9.81, groundRestitution:cfg.material.rebound, ...(cfg.world || {}) });
     const clampH = wall.clampHeight;
-    w.addBody({ mesh, spectrumCache: cache, material: cfg.material, name: cfg.material.label || 'wall',
-      clamp: cfg.drop ? null : (x, y) => y < clampH });
+    w.addBody({ mesh, spectrumCache: cfg.mesh ? null : cache, material: cfg.material, name: cfg.material.label || 'wall',
+      clamp: cfg.drop ? null : cfg.clamp ?? ((x, y) => y < clampH) });
     w.finalize({impulseOnly:cfg.realtime});
     this.release = cfg.drop ? placeForDrop(w,shape,cfg.drop) : null;
     if (!cfg.realtime) this.fracture = new Fracture(w, cfg.fracture || {});
